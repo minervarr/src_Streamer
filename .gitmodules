@@ -6,7 +6,7 @@
 	url = https://github.com/taglib/taglib.git
 [submodule "first_party/KawusapiCC"]
 	path = first_party/KawusapiCC
-	url = https://github.com/minervarr/KawusapiCC
+	url = https://github.com/minervarr/src_KawusapiCC.git
 [submodule "assets/fonts"]
 	path = assets/fonts
 	url = https://github.com/minervarr/fonts
