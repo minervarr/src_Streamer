@@ -1,0 +1,12 @@
+[submodule "third_party/curl"]
+	path = third_party/curl
+	url = https://github.com/curl/curl.git
+[submodule "third_party/taglib"]
+	path = third_party/taglib
+	url = https://github.com/taglib/taglib.git
+[submodule "first_party/KawusapiCC"]
+	path = first_party/KawusapiCC
+	url = https://github.com/minervarr/KawusapiCC
+[submodule "assets/fonts"]
+	path = assets/fonts
+	url = https://github.com/minervarr/fonts

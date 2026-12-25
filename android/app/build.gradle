@@ -1,0 +1,114 @@
+plugins {
+  id 'com.android.application'
+}
+
+android {
+    namespace "io.nava.streamer"
+
+    compileSdkVersion 37
+    ndkVersion "29.0.14206865"
+
+    defaultConfig {
+        applicationId "io.nava.streamer"
+        minSdkVersion 26
+        // 30+ on purpose, unlike the framework's demo: MANAGE_EXTERNAL_STORAGE
+        // only exists from R, and the library needs real filesystem paths.
+        targetSdkVersion 34
+        versionCode 1
+        versionName "1.0"
+
+        externalNativeBuild {
+            cmake {
+                // The GUI is the app here, and its shaders are compiled by
+                // slangc at build time — the same requirement as on desktop.
+                // Passed explicitly rather than relying on $VULKAN_SDK, since
+                // VceShaders.cmake falls back to a hardcoded Windows path.
+                arguments "-DSTREAMER_GUI=ON",
+                          "-DVCE_SLANGC=${project.properties.getOrDefault('vce.slangc', '/opt/shader-slang/bin/slangc')}"
+            }
+        }
+    }
+
+    // Release signing: the key store and its passwords are NOT in the repository. They are read from
+    // android/keystore.properties (ignored by git) with the keys storeFile, storePassword, keyAlias and
+    // keyPassword. Without that file the release build is simply left unsigned.
+    def keystorePropsFile = rootProject.file("keystore.properties")
+    def keystoreProps = new Properties()
+    if (keystorePropsFile.exists()) {
+        keystorePropsFile.withInputStream { keystoreProps.load(it) }
+    }
+    signingConfigs {
+        if (keystorePropsFile.exists()) {
+            release {
+                storeFile rootProject.file(keystoreProps['storeFile'])
+                storePassword keystoreProps['storePassword']
+                keyAlias keystoreProps['keyAlias']
+                keyPassword keystoreProps['keyPassword']
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            if (keystorePropsFile.exists()) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "../CMakeLists.txt"
+        }
+    }
+
+    // app_shell's Java half. It is ONE file — AppShellActivity, the off-screen
+    // EditText an input method needs — and it is compiled from the submodule
+    // rather than copied, so there is one copy of it however many apps use it.
+    // StreamerActivity extends it and adds nothing but its System.loadLibrary
+    // block, which cannot live upstream because only this app knows the name.
+    sourceSets {
+        main {
+            java.srcDirs += "../../../src_VkCanvasLbLaw/app_shell/platform/android/java"
+        }
+    }
+
+    splits {
+        abi {
+            enable true
+            reset()
+            include "armeabi-v7a", "arm64-v8a", "x86_64"
+            universalApk false
+        }
+    }
+
+    packagingOptions {
+
+        jniLibs {
+            // The .so is loaded by NativeActivity through the normal library
+            // path, and the CJK fonts already make this APK large; leaving the
+            // libraries compressed in the APK trades install size for a little
+            // startup time, which is the right way round here.
+            useLegacyPackaging false
+        }
+    }
+}
+
+// The shaders, the fonts and the CA bundle are produced by the CMake build
+// (slangc compiles the .slang sources; the rest are copied from the repo), and
+// they land in src/main/assets. But AGP merges assets *before* it runs the
+// native build, so on a clean tree the APK is packaged from an assets
+// directory that is still empty and the app ships with no fonts, no shaders
+// and no way to verify a certificate — while the build reports success and the
+// files appear on disk, so the *next* build looks fine. A one-build lag that
+// hides itself.
+//
+// Ordering the merge after the native build is what makes a clean checkout
+// produce a correct APK the first time.
+afterEvaluate {
+    tasks.matching { it.name.startsWith("merge") && it.name.endsWith("Assets") }
+         .configureEach { mergeTask ->
+             mergeTask.dependsOn tasks.matching { it.name.startsWith("buildCMake") }
+         }
+}

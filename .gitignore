@@ -1,0 +1,62 @@
+# Build directories
+build/
+dist/
+out/
+bin/
+
+# CMake
+CMakeUserPresets.json
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+
+# Compiled objects
+*.o
+*.obj
+*.a
+*.lib
+*.so
+*.dll
+*.dylib
+*.exe
+
+# IDE
+.vscode/
+.idea/
+.vs/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
+
+# Rust (legacy)
+target/
+Cargo.lock
+
+# Environment
+.env
+*.env
+
+# Android / Gradle
+android/.gradle/
+android/**/.gradle/
+android/**/.cxx/
+android/**/.externalNativeBuild/
+android/local.properties
+android/**/local.properties
+.kotlin/
+*.jks
+*.keystore
+*.keystore.orig
+
+# Project-specific
+thirdPartyKnowledge/
+streamer-gui/build/
+streamer-gui/qbz/
+streamer-gui/vendor/
+
+# Signing secrets (read by android/app/build.gradle from android/keystore.properties; never versioned)
+keystore.properties
+android/keystore.properties
