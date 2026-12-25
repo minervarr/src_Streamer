@@ -4,9 +4,9 @@ project(streamer LANGUAGES C CXX)
 # ---- Shared first-party libraries: ONE checkout of each, next to this repository (siblings), never a per-app copy.
 # Override any of them with -DVK_CANVAS_DIR=... -DFONT_ENGINE_DIR=... -DVKC_DIR=...
 get_filename_component(MINERVARR_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
-set(VK_CANVAS_DIR   "${MINERVARR_ROOT}/src_VkCanvasLbLaw"   CACHE PATH "src_VkCanvasLbLaw checkout (shared)")
-set(FONT_ENGINE_DIR "${MINERVARR_ROOT}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine checkout (shared)")
-set(VKC_DIR         "${MINERVARR_ROOT}/src_VkCompute"         CACHE PATH "src_VkCompute checkout (shared, optional)")
+set(VK_CANVAS_DIR   "${MINERVARR_ROOT}/src-vulkan-canvas-engine"   CACHE PATH "src-vulkan-canvas-engine checkout (shared)")
+set(FONT_ENGINE_DIR "${MINERVARR_ROOT}/src-vulkan-font-engine" CACHE PATH "src-vulkan-font-engine checkout (shared)")
+set(VKC_DIR         "${MINERVARR_ROOT}/src-vulkan-compute-engine"         CACHE PATH "src-vulkan-compute-engine checkout (shared, optional)")
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -188,7 +188,7 @@ add_subdirectory(third_party/taglib)
 # uses <taglib/tbytevector.h> style (flat layout, matching the install tree). Create
 # a flat include directory at configure time so consumers work without an install step.
 # (CMAKE_CURRENT_BINARY_DIR, not CMAKE_BINARY_DIR: identical when this is the top project, and still right when
-#  test_Streamer includes this repository as a subdirectory.)
+#  test-streamer includes this repository as a subdirectory.)
 set(_taglib_flat "${CMAKE_CURRENT_BINARY_DIR}/taglib_flat_include/taglib")
 file(MAKE_DIRECTORY "${_taglib_flat}")
 file(GLOB_RECURSE _taglib_all_hdrs
@@ -325,7 +325,7 @@ elseif(UNIX)
 endif()
 option(STREAMER_GUI "Build the new Vulkan/vk_canvas GUI" ${_gui_default})
 if(STREAMER_GUI)
-    # The tests (streamer_gui_selftest) are registered by the sibling repository test_Streamer.
+    # The tests (streamer_gui_selftest) are registered by the sibling repository test-streamer.
     add_subdirectory(gui)
 else()
     message(STATUS "gui skipped (no slangc found; pass -DSTREAMER_GUI=ON + -DVCE_SLANGC=/path/to/slangc)")

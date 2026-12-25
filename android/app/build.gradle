@@ -70,7 +70,7 @@ android {
     // block, which cannot live upstream because only this app knows the name.
     sourceSets {
         main {
-            java.srcDirs += "../../../src_VkCanvasLbLaw/app_shell/platform/android/java"
+            java.srcDirs += "../../../src-vulkan-canvas-engine/app_shell/platform/android/java"
         }
     }
 

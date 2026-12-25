@@ -11,7 +11,7 @@
 # silently resolves to a file that does not exist.
 set(STREAMER_ROOT   ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # VK_CANVAS_DIR / FONT_ENGINE_DIR: the SHARED checkouts next to the app (root CMakeLists.txt).
-# app_shell is part of the canvas repo (src_VkCanvasLbLaw/app_shell).
+# app_shell is part of the canvas repo (src-vulkan-canvas-engine/app_shell).
 set(VK_CANVAS_ROOT  ${VK_CANVAS_DIR})
 set(APP_SHELL_ROOT  ${VK_CANVAS_DIR}/app_shell)
 
@@ -26,7 +26,7 @@ add_subdirectory(${VK_CANVAS_ROOT}/core ${CMAKE_BINARY_DIR}/vk_canvas_core)
 # the same seam, shared with Matrix Player and better tested on a phone.
 #
 # It looks for vk_canvas at ../vk_canvas, which is Matrix's directory name.
-# Ours is src_VkCanvasLbLaw, so the cache variable is set here rather than the
+# Ours is src-vulkan-canvas-engine, so the cache variable is set here rather than the
 # submodule being renamed — renaming would touch four CMakeLists and android/.
 
 # The names app_shell needs from its consumer. APP_SHELL_APP_NAME is a bare
@@ -184,7 +184,7 @@ endif()
 add_dependencies(streamer_gui gui_shared_shaders gui_compute_shaders gui_shaders)
 
 # The app's own self-test (`streamer_gui --selftest`: library, deletion and library-control logic; no window
-# needed; desktop only) is registered with ctest by the sibling repository test_Streamer.
+# needed; desktop only) is registered with ctest by the sibling repository test-streamer.
 
 target_include_directories(streamer_gui PRIVATE ${VK_CANVAS_ROOT}/app_shell)   # os/file_byte_reader.hh
 target_link_libraries(streamer_gui PRIVATE vk_canvas_engine vk_canvas_text vk_canvas_ui streamer_core app_shell)
