@@ -13,3 +13,6 @@
 [submodule "android"]
 	path = android
 	url = https://github.com/minervarr/src-android-streamer.git
+[submodule "packaging/windows"]
+	path = packaging/windows
+	url = https://github.com/minervarr/src-windows-streamer.git
