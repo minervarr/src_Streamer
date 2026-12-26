@@ -60,3 +60,8 @@ streamer-gui/vendor/
 # Signing secrets (read by android/app/build.gradle from android/keystore.properties; never versioned)
 keystore.properties
 android/keystore.properties
+
+# clangd-ready: compilation database links, cache and workspace config (never versioned)
+compile_commands.json
+.cache/
+.clangd
