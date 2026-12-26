@@ -4,15 +4,9 @@
 [submodule "third_party/taglib"]
 	path = third_party/taglib
 	url = https://github.com/taglib/taglib.git
-[submodule "first_party/KawusapiCC"]
-	path = first_party/KawusapiCC
-	url = https://github.com/minervarr/src_KobuzapiLib.git
 [submodule "assets/fonts"]
 	path = assets/fonts
 	url = https://github.com/minervarr/assets-fonts
-[submodule "android"]
-	path = android
-	url = https://github.com/minervarr/src_android_Streamer.git
-[submodule "packaging/windows"]
-	path = packaging/windows
-	url = https://github.com/minervarr/src_windows_Streamer.git
+[submodule "third_party/src_KobuzapiLib"]
+	path = third_party/src_KobuzapiLib
+	url = https://github.com/minervarr/src_KobuzapiLib.git

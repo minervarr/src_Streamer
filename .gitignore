@@ -1,17 +1,12 @@
-# Build directories
+# Build output
 build/
 dist/
 out/
 bin/
-
-# CMake
 CMakeUserPresets.json
 CMakeFiles/
 cmake_install.cmake
 Makefile
-*.cmake
-
-# Compiled objects
 *.o
 *.obj
 *.a
@@ -21,7 +16,7 @@ Makefile
 *.dylib
 *.exe
 
-# IDE
+# IDE and OS
 .vscode/
 .idea/
 .vs/
@@ -31,37 +26,24 @@ Makefile
 .DS_Store
 Thumbs.db
 
-# Rust (legacy)
-target/
-Cargo.lock
-
-# Environment
+# Environment and signing secrets (never versioned)
 .env
 *.env
-
-# Android / Gradle
-android/.gradle/
-android/**/.gradle/
-android/**/.cxx/
-android/**/.externalNativeBuild/
-android/local.properties
-android/**/local.properties
-.kotlin/
 *.jks
 *.keystore
-*.keystore.orig
+keystore.properties
 
-# Project-specific
+# Leftovers of the old layouts
 thirdPartyKnowledge/
 streamer-gui/build/
 streamer-gui/qbz/
 streamer-gui/vendor/
 
-# Signing secrets (read by android/app/build.gradle from android/keystore.properties; never versioned)
-keystore.properties
-android/keystore.properties
-
 # clangd-ready: compilation database links, cache and workspace config (never versioned)
 compile_commands.json
 .cache/
 .clangd
+
+# Python caches
+__pycache__/
+*.pyc

@@ -6,9 +6,10 @@
 # drawing); the platform host behind src/host.hh is picked per OS below.
 
 # Anchored on this directory, not CMAKE_SOURCE_DIR: the Android build's top
-# level is android/CMakeLists.txt, which add_subdirectory()s the repo root, so
-# CMAKE_SOURCE_DIR points at android/ there and every asset path built from it
-# silently resolves to a file that does not exist.
+# level is the CMakeLists.txt of src_android_Streamer, which add_subdirectory()s
+# this repository (a submodule there), so CMAKE_SOURCE_DIR points at the
+# Android repo and every asset path built from it silently resolves to a file
+# that does not exist.
 set(STREAMER_ROOT   ${CMAKE_CURRENT_SOURCE_DIR}/..)
 # VK_CANVAS_DIR / FONT_ENGINE_DIR: the SHARED checkouts next to the app (root CMakeLists.txt).
 # app_shell is part of the canvas repo (src_VkCanvasLbLaw/app_shell).
@@ -56,7 +57,7 @@ add_subdirectory(${APP_SHELL_ROOT} ${CMAKE_BINARY_DIR}/app_shell_build)
 #
 # Cannot run under a cross-compiler (it builds and runs a host tool), so the
 # Android build copies the result out of a desktop build tree instead — see
-# android/CMakeLists.txt.
+# the CMakeLists.txt of src_android_Streamer.
 if(NOT ANDROID)
     include(AppShellMinTextSize)
     app_shell_generate_min_text_size(
@@ -79,10 +80,15 @@ include(${VK_CANVAS_ROOT}/cmake/VceShaders.cmake)
 # Where the app's assets are read from at runtime, and therefore where they
 # must be written at build time. Desktop: next to the exe, because
 # FileAssetReader reads <exe dir>/assets/. Android: into the Gradle module's
-# source tree, because AndroidAssetReader reads them out of the APK and AGP
+# source tree (STREAMER_ANDROID_ASSETS_DIR, set by src_android_Streamer's
+# CMakeLists.txt), because AndroidAssetReader reads them out of the APK and AGP
 # only packages what is under src/main/assets at assemble time.
 if(ANDROID)
-    set(GUI_ASSETS_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../android/app/src/main/assets)
+    if(NOT STREAMER_ANDROID_ASSETS_DIR)
+        message(FATAL_ERROR "STREAMER_ANDROID_ASSETS_DIR is not set: the Android platform repository "
+                            "(src_android_Streamer) must pass <repo>/app/src/main/assets.")
+    endif()
+    set(GUI_ASSETS_DIR ${STREAMER_ANDROID_ASSETS_DIR})
 else()
     set(GUI_ASSETS_DIR ${CMAKE_CURRENT_BINARY_DIR}/assets)
 endif()
@@ -222,18 +228,9 @@ else()
     target_link_libraries(streamer_gui PRIVATE app_shell_wayland vk_canvas_wayland)
 endif()
 
-# The CA bundle, Android only. libcurl there is built with CURL_CA_BUNDLE=none
-# (no system trust store is readable by an app), so without this every HTTPS
-# request fails certificate verification and nothing — login, search, download
-# — works. Reused from KawusapiCC rather than added again, so there is one
-# bundle to keep current, not two.
-if(ANDROID)
-    add_custom_command(TARGET streamer_gui POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${STREAMER_ROOT}/first_party/KawusapiCC/platform/android/kobuzapi/src/main/assets/cacert.pem
-            ${GUI_ASSETS_DIR}/cacert.pem
-    )
-endif()
+# The CA bundle, Android only: libcurl there is built with CURL_CA_BUNDLE=none (no system trust store is
+# readable by an app), so the APK must ship a PEM bundle (assets/cacert.pem). It is NOT produced here: the Android
+# platform repository (src_android_Streamer) versions it in app/src/main/assets.
 
 # Fonts alongside the shaders, wherever those went (see GUI_ASSETS_DIR).
 add_custom_command(TARGET streamer_gui POST_BUILD
@@ -252,61 +249,4 @@ add_custom_command(TARGET streamer_gui POST_BUILD
         ${GUI_ASSETS_DIR}/fonts/
 )
 
-# streamer_gui_capture — headless, native-resolution UI screenshot tool (dev
-# tooling, see gui/tools/capture/main.cc). Debug-only, precedent set by
-# Matrix_Player's matrix_ui_capture (framework/Vk_Canvas_Lb_LAW/CLAUDE.md's
-# "gate the consumer's capture target on a Debug build"). Linux-only for now
-# — needs FileAssetReader from vk_canvas_wayland, no window/compositor
-# required otherwise.
-if(CMAKE_BUILD_TYPE STREQUAL "Debug" AND NOT WIN32 AND NOT ANDROID)
-    # gui_main.cc and streamer_app.cc are HERE on purpose: this tool drives the
-    # real application rather than replicating it, so it compiles the real
-    # frame loop and the real AppView. That is the property that makes a
-    # capture evidence — the old tool rebuilt the layout by hand and drifted.
-    add_executable(streamer_gui_capture
-        tools/capture/main.cc
-        src/gui_main.cc
-        src/streamer_app.cc
-        src/fonts.cc
-        src/library_controller.cc
-        src/library_view.cc
-        src/query_dsl.cc
-        src/search_controller.cc
-        src/settings_controller.cc
-        src/views.cc
-    )
-    add_dependencies(streamer_gui_capture gui_shared_shaders gui_compute_shaders gui_shaders)
-    target_include_directories(streamer_gui_capture PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/src
-        ${VK_CANVAS_ROOT}/core/capture
-        ${VK_CANVAS_ROOT}/app_shell
-    )
-    # app_shell but NOT app_shell_wayland: the portable half supplies Host,
-    # AppView and FrameInputView, while the Wayland half also brings a main()
-    # of its own, which would collide with this tool's. vk_canvas_wayland stays
-    # for FileAssetReader — no compositor is contacted, only the filesystem.
-    target_link_libraries(streamer_gui_capture PRIVATE
-        vk_canvas_engine vk_canvas_text vk_canvas_ui vk_canvas_wayland streamer_core app_shell
-    )
-    add_dependencies(streamer_gui_capture generate_ui_min_text_size)
-
-    add_custom_command(TARGET streamer_gui_capture POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E make_directory
-            ${CMAKE_CURRENT_BINARY_DIR}/assets/fonts
-        COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            ${STREAMER_ROOT}/assets/fonts/newcomputermodern/NewCM10-Book.otf
-            ${STREAMER_ROOT}/assets/fonts/newcomputermodern/NewCM10-Bold.otf
-            ${STREAMER_ROOT}/assets/fonts/newcomputermodern/NewCM10-BookItalic.otf
-            # The CJK chain too. Without it a capture cannot show Chinese,
-            # Japanese or Korean text no matter how correct the code is —
-            # which makes the capture tool useless for exactly the bug it is
-            # best placed to verify.
-            ${STREAMER_ROOT}/assets/fonts/fandol/FandolSong-Regular.otf
-            ${STREAMER_ROOT}/assets/fonts/fandol/FandolSong-Bold.otf
-            ${STREAMER_ROOT}/assets/fonts/haranoaji/HaranoAjiMincho-Regular.otf
-            ${STREAMER_ROOT}/assets/fonts/haranoaji/HaranoAjiMincho-Bold.otf
-            ${STREAMER_ROOT}/assets/fonts/unfonts-core/UnBatang.ttf
-            ${STREAMER_ROOT}/assets/fonts/unfonts-core/UnBatangBold.ttf
-            ${CMAKE_CURRENT_BINARY_DIR}/assets/fonts/
-    )
-endif()
+# streamer_gui_capture (headless UI screenshot tool for developers) is built by test_Streamer/tools/capture.

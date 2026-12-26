@@ -23,7 +23,7 @@ endif()
 
 # ── Release optimization ────────────────────────────────────────────────────
 # Everything here is set before the first add_subdirectory() so the vendored
-# curl / taglib / sqlite3 / KawusapiCC targets inherit it too: a download tool
+# curl / taglib / sqlite3 / src_KobuzapiLib targets inherit it too: a download tool
 # spends most of its cycles inside libcurl and TagLib, not inside src/, so
 # optimizing only our own translation units would miss the hot code.
 
@@ -120,13 +120,13 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY         "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG   "${CMAKE_BINARY_DIR}")
 
-# Paths into Kobuzapi++
-set(KOBUZAPI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/first_party/KawusapiCC")
+# Paths into Kobuzapi++ (submodule src_KobuzapiLib, folder named like its repository)
+set(KOBUZAPI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/src_KobuzapiLib")
 
 # ── bundled curl + taglib ───────────────────────────────────────────────────
 # Desktop only. On Android, arc_net and arc_tag cross-compile their own curl
 # (with mbedTLS, since the NDK ships no TLS and Android exposes no readable
-# trust store) and their own TagLib — see archive_engine/core/net/CMakeLists.txt
+# trust store) and their own TagLib — see src_ArchiveEngine/net/CMakeLists.txt
 # and .../tag/CMakeLists.txt, whose `if(ANDROID)` branches are the supported
 # path. Building the vendored copies here too would mean two curls and two
 # TagLibs in one link, so the whole block is skipped rather than adapted.
@@ -206,11 +206,11 @@ configure_file(
 
 endif() # NOT ANDROID
 
-# ── Kobuzapi++ (KawusapiCC/core: kobuzapi_core, arc_util, arc_net, arc_tag) ────
+# ── Kobuzapi++ (src_KobuzapiLib: kobuzapi_core, arc_util, arc_net, arc_tag) ─────
 # CURL::libcurl and `tag` (TagLib) targets above must exist before this —
-# KawusapiCC/core's arc_net/arc_tag CMakeLists.txt link against them directly
-# instead of streamer re-implementing http.cc/tag.cc compilation itself.
-add_subdirectory(${KOBUZAPI_ROOT}/core ${CMAKE_BINARY_DIR}/kobuzapi_core)
+# the library's arc_net/arc_tag link against them directly instead of
+# streamer re-implementing http.cc/tag.cc compilation itself.
+add_subdirectory(${KOBUZAPI_ROOT} ${CMAKE_BINARY_DIR}/kobuzapi_core)
 if(NOT ANDROID)
     target_include_directories(arc_tag PRIVATE
         "${CMAKE_CURRENT_BINARY_DIR}/taglib_flat_include"   # flat <taglib/...> layout
@@ -218,18 +218,9 @@ if(NOT ANDROID)
 endif()
 
 # ── FetchContent dependencies ────────────────────────────────────────────────
+# (CLI11, which parses argv for the `streamer` command-line binary, is fetched by test_Streamer: the CLI is a
+# developer tool and lives there.)
 include(FetchContent)
-
-# CLI11 parses argv for the `streamer` command-line binary. An Android app has
-# no argv and no terminal to print to, so neither the library nor the CLI
-# target is built there — the GUI links streamer_core directly.
-if(NOT ANDROID)
-    FetchContent_Declare(CLI11
-        GIT_REPOSITORY https://github.com/CLIUtils/CLI11.git
-        GIT_TAG        v2.4.2
-    )
-    FetchContent_MakeAvailable(CLI11)
-endif()
 
 FetchContent_Declare(tomlplusplus
     GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
@@ -261,7 +252,7 @@ target_compile_definitions(sqlite3_lib PRIVATE
     SQLITE_DEFAULT_MEMSTATUS=0
 )
 
-# ── streamer_core (backend logic shared by the CLI and the GUI) ─────────────
+# ── streamer_core (backend logic shared by the GUI and the developer CLI) ─────────────
 add_library(streamer_core STATIC
     src/account_pool.cpp
     src/backup.cpp
@@ -293,16 +284,7 @@ if(MSVC)
         $<$<CONFIG:Release>:/arch:AVX2>)
 endif()
 
-# ── streamer executable (CLI) ────────────────────────────────────────────────
-if(NOT ANDROID)
-add_executable(streamer src/main.cpp)
-target_link_libraries(streamer PRIVATE streamer_core CLI11::CLI11)
-if(MSVC)
-    target_compile_options(streamer PRIVATE /MP /W3 /utf-8
-        $<$<CONFIG:Release>:/O2> $<$<CONFIG:Release>:/Ob2>
-        $<$<CONFIG:Release>:/arch:AVX2>)
-endif()
-endif() # NOT ANDROID
+# The `streamer` command-line executable (developer CLI) is built by test_Streamer/cli.
 
 # ── new cross-platform GUI (Vulkan/vk_canvas) ───────────────────────────────
 # Needs a Slang shader compiler (Vulkan SDK / shader-slang) at build time, so

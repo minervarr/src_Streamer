@@ -1,0 +1,41 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[T1]{fontenc}\usepackage{lmodern}\usepackage[margin=2.2cm]{geometry}\usepackage{enumitem}
+\newcommand{\code}[1]{\texttt{#1}}
+\title{src\_Streamer --- ESSENCE}\author{Streamer}\date{2026-12-26}
+\begin{document}\maketitle
+\section*{What the essential code is}
+Streamer is a Qobuz music downloader and library manager, identical on Linux, Windows and Android. Following the default for graphical applications, \emph{the GUI is shared} by desktop and phone and therefore lives here. The repository root is the program (no \code{core/} wrapper):
+\begin{itemize}[nosep]
+\item \code{src/}: \code{streamer\_core}, the backend shared by every front end (account pool, config, download, library, history, search, URL parsing, inspection, backup, i18n, service factory). A static library, no \code{main()}.
+\item \code{gui/}: the Vulkan GUI (\code{streamer\_gui}), built on the sibling libraries \code{src\_VkCanvasLbLaw} (with \code{app\_shell}) and \code{src\_VulkanFontEngine}. It is an executable on Linux (Wayland) and Windows and a shared library loaded by NativeActivity on Android. \code{gui/src/os/android\_main.cc} is the Android entry point; it stays because it is tiny, application knowledge, and the only file the shared GUI target needs on that platform (a platform repository may replace it).
+\item \code{CMakeLists.txt}: configures standalone (\code{cmake -S src\_Streamer}); GUI on only when a Slang compiler is found (or on Windows/Android).
+\item \code{assets/fonts} (data submodule \code{assets-fonts}) and \code{assets/icons/matrix-icons.otf}: the fonts the GUI opens. \code{VERSION}, \code{LICENSE}.
+\end{itemize}
+
+\section*{What is deliberately NOT inside, and why}
+\begin{itemize}[nosep]
+\item The command-line program \code{streamer} (was \code{src/main.cpp}) and \code{streamer\_gui\_capture} (headless screenshot tool, was \code{gui/tools/capture}): developer tools, now in \code{test\_Streamer/cli} and \code{test\_Streamer/tools/capture}. Decision: the product is the GUI; a CLI is for developers, so CLI11 is no longer a dependency of this repository.
+\item Build/run scripts (\code{scripts/linux/build.sh}, \code{scripts/windows/build.bat}): per platform, now in \code{test\_Streamer/scripts}. Packaging (Arch \code{PKGBUILD}, Inno Setup \code{.iss}): \code{test\_Streamer/packaging/arch} until a Linux platform repository exists, and \code{src\_windows\_Streamer}.
+\item Android project (Gradle, Java activity, manifest, signing, the CA bundle and the generated APK assets): \code{src\_android\_Streamer}, which contains this repository as a submodule. The old nested \code{android} and \code{packaging/windows} submodules were removed (dependency goes upward only).
+\item Tests (\code{streamer\_gui\_selftest}): \code{test\_Streamer}. Documentation: \code{doc\_Streamer}.
+\end{itemize}
+
+\section*{What each platform repository must provide}
+\begin{itemize}[nosep]
+\item Android (\code{src\_android\_Streamer}): top-level CMake that sets \code{STREAMER\_ANDROID\_ASSETS\_DIR} (the Gradle module's \code{src/main/assets}), \code{VK\_CANVAS\_DIR}, \code{FONT\_ENGINE\_DIR}, provides \code{ui\_min\_text\_size.gen.h} (copied from a desktop build, it cannot be generated under the NDK) and \code{add\_subdirectory}'s this repository; Gradle module, Java activity, \code{cacert.pem}, signing.
+\item Linux/Windows desktop: nothing beyond the build today (the GUI host comes from \code{app\_shell}); a future \code{src\_linux\_Streamer} / the existing incomplete \code{src\_windows\_Streamer} would own packaging, \code{.desktop}, icons, installer, and should embed this repository as a submodule.
+\end{itemize}
+
+\section*{Libraries}
+Bundled (submodules, folder named like the repository where it is ours): \code{third\_party/src\_KobuzapiLib} (Qobuz API client, which itself bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} and \code{third\_party/taglib} (desktop; on Android the engine cross-compiles its own); \code{assets/fonts}. Fetched at configure time: tomlplusplus, SQLite amalgamation. Not bundled but required as \emph{siblings} (cache variables \code{VK\_CANVAS\_DIR}, \code{FONT\_ENGINE\_DIR}, \code{VKC\_DIR} override the default \code{<parent>/src\_<Name>}): \code{src\_VkCanvasLbLaw}, \code{src\_VulkanFontEngine}, \code{src\_VkCompute}.
+
+\section*{How another application embeds it}
+Add as a submodule \code{src\_Streamer}, init its submodules, set the three variables above if the siblings are not next to it, and \code{add\_subdirectory}; link \code{streamer\_core} (backend) or build \code{streamer\_gui}. For a binary front end write your own \code{main()} like \code{test\_Streamer/cli/main.cpp}.
+
+\section*{Decisions}
+\begin{itemize}[nosep]
+\item 2026-12-26: CLI moved to \code{test\_}; GUI stays (shared). Undo: move \code{main.cpp} back and restore the \code{streamer} target in \code{CMakeLists.txt}.
+\item 2026-12-26: Android nesting inverted; \code{first\_party/KawusapiCC} (an alias, pointing to an old layout) replaced by \code{third\_party/src\_KobuzapiLib} at the current flattened \code{main}.
+\item Known: \code{assets/fonts} keeps its folder name because the repository is \code{assets-fonts} (a data repository, not a library; the GUI hard-codes the path). The GUI cannot be configured while \code{src\_VkCanvasLbLaw} is being refactored by another pass (its \code{platform/linux} is gone); the next pass must re-check it.
+\end{itemize}
+\end{document}
