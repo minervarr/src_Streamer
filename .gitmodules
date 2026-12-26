@@ -10,3 +10,6 @@
 [submodule "third_party/src_KobuzapiLib"]
 	path = third_party/src_KobuzapiLib
 	url = https://github.com/minervarr/src_KobuzapiLib.git
+[submodule "third_party/src_VkCanvasLbLaw"]
+	path = third_party/src_VkCanvasLbLaw
+	url = https://github.com/minervarr/src_VkCanvasLbLaw.git
