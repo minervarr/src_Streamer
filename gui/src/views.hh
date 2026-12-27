@@ -57,12 +57,17 @@ enum Action : int {
     // its Rect next frame for textFieldHandleClick — it is not dispatched as
     // a focus change.
     ActQueryFieldClick,
+    ActToggleFilters,
+    ActClearFilters,
     ActTypePickerBase = 100,      // + index (0..5: Smart/Albums/Tracks/Artists/Playlists/All)
     ActTableHeaderBase = 200,     // + column index
     ActTableRowBase    = 300,     // + row index (toggles selection)
     // + index into the caller's country option list. Ranges above stay clear
     // of it because a results table can be arbitrarily long, so this one is
     // deliberately the highest.
+    // + group * 100 + option, for the button filters (SearchController::FilterGroup). Above any table row index (a
+    // search returns at most a few hundred rows) and below the country picker.
+    ActFilterBase = 50000,
     ActCountryPickerBase = 100000,
 };
 

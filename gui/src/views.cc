@@ -159,15 +159,24 @@ void draw_search(Canvas& c, const Rect& area, const search::SearchController& ct
 
     // ── Search box + cheatsheet toggle + submit ─────────────────────────────
     float fieldH = rowH * 1.2f;
-    float cheatBtnW = fieldH, submitBtnW = area.w * 0.12f;
-    Rect fieldRect = {area.x, y, area.w - cheatBtnW - submitBtnW - pad * 2.0f, fieldH};
-    Rect cheatRect = {fieldRect.x + fieldRect.w + pad, y, cheatBtnW, fieldH};
+    float cheatBtnW = fieldH, submitBtnW = area.w * 0.12f, filtersBtnW = area.w * 0.13f;
+    Rect fieldRect = {area.x, y, area.w - cheatBtnW - submitBtnW - filtersBtnW - pad * 3.0f, fieldH};
+    Rect filtersRect = {fieldRect.x + fieldRect.w + pad, y, filtersBtnW, fieldH};
+    Rect cheatRect = {filtersRect.x + filtersRect.w + pad, y, cheatBtnW, fieldH};
     Rect submitRect = {cheatRect.x + cheatRect.w + pad, y, submitBtnW, fieldH};
 
     widgets::drawTextField(c, fieldRect, queryField, queryFocused,
                            "Search: miles davis, daft punk m\xC3\xA1s de 3 min, luisa sonza desde 2020...",
                            theme::kTextField);
     hits.push_back({fieldRect, ActQueryFieldClick});
+    {
+        const int active = ctl.active_filter_count();
+        const std::string label = active ? "Filters (" + std::to_string(active) + ")" : std::string("Filters");
+        theme::button(c, filtersRect.x, filtersRect.y, filtersRect.w, filtersRect.h, label,
+                      (ctl.filters_open() || active) ? theme::ButtonKind::Primary : theme::ButtonKind::Secondary,
+                      btnState(hoveredAction, pointer.down, ActToggleFilters), fieldH * 0.2f);
+        hits.push_back({filtersRect, ActToggleFilters});
+    }
     theme::button(c, cheatRect.x, cheatRect.y, cheatRect.w, cheatRect.h, "?",
                  ctl.cheatsheet_open() ? theme::ButtonKind::Primary : theme::ButtonKind::Secondary,
                  btnState(hoveredAction, pointer.down, ActToggleCheatsheet), fieldH * 0.2f);
@@ -200,11 +209,35 @@ void draw_search(Canvas& c, const Rect& area, const search::SearchController& ct
         y += countryRow.h + pad;
     }
 
+    // ── Button filters: choose instead of typing ─────────────────────────────
+    if (ctl.filters_open()) {
+        using SC = search::SearchController;
+        const float groupRowH = rowH * 0.9f, labelW = area.w * 0.12f;
+        for (int g = 0; g < SC::FilterGroupCount; ++g) {
+            textOf(c).text(SC::filter_group_title(g), area.x, y + groupRowH * 0.2f, rowH * 0.36f, theme::kText);
+            Rect row = {area.x + labelW, y, area.w - labelW, groupRowH};
+            std::vector<std::string_view> opts;
+            for (int o = 0; o < SC::filter_option_count(g); ++o) opts.push_back(SC::filter_label(g, o));
+            widgets::drawSegmented(c, row, opts, ctl.filter(g), theme::kSegmented);
+            auto rects = widgets::segmentRects(row, (int)opts.size());
+            for (size_t o = 0; o < rects.size(); ++o)
+                hits.push_back({rects[o], ActFilterBase + g * 100 + (int)o});
+            y += groupRowH + pad;
+        }
+        if (ctl.active_filter_count()) {
+            Rect clr = {area.x, y, area.w * 0.18f, rowH * 0.8f};
+            theme::button(c, clr.x, clr.y, clr.w, clr.h, "Clear filters", theme::ButtonKind::Secondary,
+                          btnState(hoveredAction, pointer.down, ActClearFilters), rowH * 0.2f);
+            hits.push_back({clr, ActClearFilters});
+            y += clr.h + pad;
+        }
+    }
+
     // ── How the query was understood ─────────────────────────────────────────
     // Shown only when it says more than the plain words, so a wrong reading ("3 min" taken as a duration) is
     // visible before the search is sent.
     {
-        const std::string understood = query_dsl::Describe(query_dsl::Parse(queryField.text));
+        const std::string understood = query_dsl::Describe(query_dsl::Parse(ctl.effective_query(queryField.text)));
         const bool plain = understood.find(" \xC2\xB7 ") == std::string::npos && understood.rfind("\"", 0) == 0;
         if (!understood.empty() && !plain) {
             textOf(c).text("Understood as: " + understood, area.x, y, rowH * 0.34f, theme::kDim);
@@ -222,7 +255,7 @@ void draw_search(Canvas& c, const Rect& area, const search::SearchController& ct
             "Just type: names, accents and punctuation are fine, no quotes needed:  miles davis   luisa sonza   Jay-Z   AC/DC",
             "Duration:  3 min  (about)   more than 3 minutes   less than 90 seconds   between 3 and 5 min   1h30m   3:30   (m\xC3\xA1s de / menos de / entre)",
             "Year:  since 2010   until 2015   before 2000   after 1990   between 2019 and 2021   (desde / hasta / antes de / despu\xC3\xA9s de)",
-            "Flags:  hires   explicit   -explicit (or not explicit)   or  = either one   ( ) groups",
+            "Buttons:  the Filters button sets length, years, quality and content with one click, no typing.   -word or not word excludes",
             "Exact fields:  artist:Miles Davis   album:Kind of Blue   year:2000-2010   type:album   country:NZ   artist:=Miles Davis (exact)",
             "Quote a phrase to take it literally:  \"kind of blue\"",
         };

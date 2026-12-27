@@ -131,7 +131,65 @@ void MergeByIdAcrossCountries(std::vector<query_dsl::SearchResult>& rows) {
 }
 
 
-bool SearchController::search(const std::string& query_text, const std::string& kind, int limit) {
+namespace {
+struct FilterOption { const char* label; const char* query; };
+const FilterOption kDurationOptions[] = {
+    {"Any", ""}, {"Under 3 min", "duration:<3m"}, {"3-5 min", "duration:3m-5m"},
+    {"5-10 min", "duration:5m-10m"}, {"Over 10 min", "duration:>10m"}};
+const FilterOption kEraOptions[] = {
+    {"Any", ""}, {"2020s", "year:>=2020"}, {"2010s", "year:2010-2019"}, {"2000s", "year:2000-2009"},
+    {"1990s", "year:1990-1999"}, {"Older", "year:<1990"}};
+const FilterOption kQualityOptions[] = {{"Any", ""}, {"Hi-Res", "hires:true"}};
+const FilterOption kContentOptions[] = {{"Any", ""}, {"Clean only", "explicit:false"}, {"Explicit only", "explicit:true"}};
+
+const FilterOption* OptionsOf(int group, int& n) {
+    switch (group) {
+    case SearchController::FilterDuration: n = (int)(sizeof kDurationOptions / sizeof *kDurationOptions); return kDurationOptions;
+    case SearchController::FilterEra:      n = (int)(sizeof kEraOptions / sizeof *kEraOptions); return kEraOptions;
+    case SearchController::FilterQuality:  n = (int)(sizeof kQualityOptions / sizeof *kQualityOptions); return kQualityOptions;
+    case SearchController::FilterContent:  n = (int)(sizeof kContentOptions / sizeof *kContentOptions); return kContentOptions;
+    }
+    n = 0;
+    return nullptr;
+}
+} // namespace
+
+int SearchController::filter_option_count(int group) { int n = 0; OptionsOf(group, n); return n; }
+const char* SearchController::filter_label(int group, int option) {
+    int n = 0; const FilterOption* o = OptionsOf(group, n);
+    return (o && option >= 0 && option < n) ? o[option].label : "";
+}
+const char* SearchController::filter_group_title(int group) {
+    static const char* t[] = {"Length", "Years", "Quality", "Content"};
+    return (group >= 0 && group < FilterGroupCount) ? t[group] : "";
+}
+void SearchController::set_filter(int group, int option) {
+    if (group < 0 || group >= FilterGroupCount || option < 0 || option >= filter_option_count(group)) return;
+    filters_[group] = option;
+    ++revision_;
+}
+int SearchController::active_filter_count() const {
+    int n = 0;
+    for (int g = 0; g < FilterGroupCount; ++g) if (filters_[g] != 0) ++n;
+    return n;
+}
+void SearchController::clear_filters() {
+    for (int& f : filters_) f = 0;
+    ++revision_;
+}
+std::string SearchController::effective_query(const std::string& typed) const {
+    std::string extra;
+    for (int g = 0; g < FilterGroupCount; ++g) {
+        int n = 0; const FilterOption* o = OptionsOf(g, n);
+        if (o && filters_[g] > 0 && filters_[g] < n) extra += std::string(extra.empty() ? "" : " ") + o[filters_[g]].query;
+    }
+    if (extra.empty()) return typed;
+    // Parentheses keep "a or b" from letting the buttons apply to only one side.
+    return "(" + typed + ") " + extra;
+}
+
+bool SearchController::search(const std::string& typed_text, const std::string& kind, int limit) {
+    const std::string query_text = effective_query(typed_text);
     last_error_.clear();
     results_.clear();
     clear_selection();

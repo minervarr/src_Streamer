@@ -81,6 +81,24 @@ int run_selftest() {
     check(Match(Parse("LUÍSA"), luisa), "uppercase accented 'LUÍSA' folds to match 'Luísa'");
     check(!Match(Parse("Shakira"), luisa), "unrelated term does not match");
 
+    // Button filters join the typed text as ordinary filters, so buttons and box always agree.
+    {
+        config::Config fcfg;
+        account::Pool fpool(fcfg);
+        search::SearchController ctl(fpool);
+        check(ctl.effective_query("miles davis") == "miles davis", "no button active: the typed text is untouched");
+        ctl.set_filter(search::SearchController::FilterDuration, 4);   // Over 10 min
+        ctl.set_filter(search::SearchController::FilterQuality, 1);    // Hi-Res
+        const std::string q = ctl.effective_query("miles or coltrane");
+        QueryNode ast = Parse(q);
+        SearchResult r; r.artist = "Coltrane"; r.duration = 700; r.hires = true;
+        SearchResult shortOne = r; shortOne.duration = 100;
+        check(Match(ast, r) && !Match(ast, shortOne), "buttons apply to both sides of an 'or'");
+        check(ctl.active_filter_count() == 2, "two button groups active");
+        ctl.clear_filters();
+        check(ctl.active_filter_count() == 0, "clear_filters resets every group");
+    }
+
     // Diacritic-insensitive matching: a US/ASCII keyboard has no way to type
     // "í", so an unaccented "luisa sonza" must still find "Luísa Sonza".
     check(Match(Parse("Luisa Sonza"), luisa), "unaccented 'Luisa Sonza' matches accented 'Luísa Sonza'");
@@ -1438,7 +1456,18 @@ int StreamerApp::run(const Options& opts) {
             }
 
             if (activeScreen == Screen::Search) {
-                if (hit.action == gui::ActToggleCheatsheet) {
+                if (hit.action == gui::ActToggleFilters) {
+                    searchCtl.toggle_filters();
+                } else if (hit.action == gui::ActClearFilters) {
+                    searchCtl.clear_filters();
+                } else if (hit.action >= gui::ActFilterBase && hit.action < gui::ActCountryPickerBase) {
+                    // A click on an option searches at once, so the results follow the buttons.
+                    searchCtl.set_filter((hit.action - gui::ActFilterBase) / 100, (hit.action - gui::ActFilterBase) % 100);
+                    searchCtl.search(queryField.text, std::string(gui::kTypePickerOptions[(size_t)typePickerIndex]));
+                    refreshDownloaded();
+                    ensureGlyphsForResults();
+                    tableScrollPx = 0.0f;
+                } else if (hit.action == gui::ActToggleCheatsheet) {
                     searchCtl.toggle_cheatsheet();
                 } else if (hit.action == gui::ActSubmitSearch) {
                     searchCtl.search(queryField.text, std::string(gui::kTypePickerOptions[(size_t)typePickerIndex]));

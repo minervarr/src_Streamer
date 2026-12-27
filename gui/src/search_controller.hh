@@ -121,6 +121,21 @@ public:
     void refresh_downloaded(const std::string& download_dir, const std::string& quality);
     bool is_downloaded(int index) const;
 
+    // Button filters: choices made by clicking instead of typing. Each group's index 0 is "Any". They are joined to the
+    // typed text as ordinary query filters (see effective_query), so the box and the buttons always agree.
+    enum FilterGroup { FilterDuration = 0, FilterEra, FilterQuality, FilterContent, FilterGroupCount };
+    static int filter_option_count(int group);
+    static const char* filter_label(int group, int option);
+    static const char* filter_group_title(int group);
+    void set_filter(int group, int option);
+    int filter(int group) const { return filters_[group]; }
+    int active_filter_count() const;
+    void clear_filters();
+    // What is really searched: "(typed text) duration:<3m hires:true". Just the text when no button is active.
+    std::string effective_query(const std::string& typed) const;
+    void toggle_filters() { filters_open_ = !filters_open_; ++revision_; }
+    bool filters_open() const { return filters_open_; }
+
     void toggle_cheatsheet() { cheatsheet_open_ = !cheatsheet_open_; ++revision_; }
     bool cheatsheet_open() const { return cheatsheet_open_; }
 
@@ -138,6 +153,8 @@ private:
     std::set<std::string> selected_ids_;
     std::set<std::string> downloaded_ids_;
     bool cheatsheet_open_ = false;
+    bool filters_open_ = false;
+    int filters_[FilterGroupCount] = {0, 0, 0, 0};
     uint64_t revision_ = 0;
 };
 
