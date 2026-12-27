@@ -44,6 +44,7 @@ struct SearchResult {
     std::string genre, label, country, date;
     int  year     = 0;
     int  duration = 0;
+    int  tracks   = 0;   // tracks of an album or playlist (1 for a track, 0 unknown)
     bool hires    = false;
     bool explicit_ = false;
 };

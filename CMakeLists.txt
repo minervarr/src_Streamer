@@ -220,6 +220,10 @@ add_library(streamer_core STATIC
     src/search.cpp
     src/duration.cpp
     src/query_dsl.cc
+    src/selection_summary.cpp
+    src/recent_searches.cpp
+    src/ui_text.cpp
+    src/download_queue.cpp
     src/search_controller.cc
     src/library_controller.cc
     src/settings_controller.cc

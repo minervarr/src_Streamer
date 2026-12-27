@@ -28,6 +28,8 @@ static Lang detect_os() {
     return Lang::En;
 }
 
+bool is_spanish() { return g_lang == Lang::Es; }
+
 void init(const std::string &lang_override) {
     if (lang_override == "es" || lang_override == "español" || lang_override == "spanish")
         g_lang = Lang::Es;

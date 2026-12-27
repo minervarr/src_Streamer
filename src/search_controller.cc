@@ -5,6 +5,7 @@
 #include "library.hh"
 #include "search.hh"
 #include "service_factory.hh"
+#include "ui_text.hh"
 
 #include <core/models.hh>
 
@@ -43,6 +44,8 @@ query_dsl::SearchResult FromTrack(const kb::Track& t) {
     r.label = (t.album && t.album->label && t.album->label->name) ? *t.album->label->name : "";
     r.date = (t.album && t.album->release_date_original) ? *t.album->release_date_original : "";
     r.duration = t.duration.value_or(0);
+    r.tracks = 1;
+    r.album = (t.album && t.album->title) ? *t.album->title : "";
     r.genre = (t.album && t.album->genre && t.album->genre->name) ? *t.album->genre->name : "";
     r.hires = t.hires.value_or(false);
     r.explicit_ = t.parental_warning.value_or(false);
@@ -60,6 +63,8 @@ query_dsl::SearchResult FromAlbum(const kb::Album& a) {
     r.label = (a.label && a.label->name) ? *a.label->name : "";
     r.date = a.release_date_original.value_or("");
     r.duration = a.duration.value_or(0);
+    r.tracks = a.tracks_count.value_or(0);
+    r.album = r.title;
     r.genre = (a.genre && a.genre->name) ? *a.genre->name : "";
     r.hires = a.hires.value_or(false);
     r.explicit_ = a.parental_warning.value_or(false);
@@ -132,15 +137,17 @@ void MergeByIdAcrossCountries(std::vector<query_dsl::SearchResult>& rows) {
 
 
 namespace {
-struct FilterOption { const char* label; const char* query; };
+using ui::Text;
+struct FilterOption { Text label; const char* query; };
 const FilterOption kDurationOptions[] = {
-    {"Any", ""}, {"Under 3 min", "duration:<3m"}, {"3-5 min", "duration:3m-5m"},
-    {"5-10 min", "duration:5m-10m"}, {"Over 10 min", "duration:>10m"}};
+    {Text::OptAny, ""}, {Text::OptUnder3, "duration:<3m"}, {Text::Opt3to5, "duration:3m-5m"},
+    {Text::Opt5to10, "duration:5m-10m"}, {Text::OptOver10, "duration:>10m"}};
 const FilterOption kEraOptions[] = {
-    {"Any", ""}, {"2020s", "year:>=2020"}, {"2010s", "year:2010-2019"}, {"2000s", "year:2000-2009"},
-    {"1990s", "year:1990-1999"}, {"Older", "year:<1990"}};
-const FilterOption kQualityOptions[] = {{"Any", ""}, {"Hi-Res", "hires:true"}};
-const FilterOption kContentOptions[] = {{"Any", ""}, {"Clean only", "explicit:false"}, {"Explicit only", "explicit:true"}};
+    {Text::OptAny, ""}, {Text::Opt2020s, "year:>=2020"}, {Text::Opt2010s, "year:2010-2019"},
+    {Text::Opt2000s, "year:2000-2009"}, {Text::Opt1990s, "year:1990-1999"}, {Text::OptOlder, "year:<1990"}};
+const FilterOption kQualityOptions[] = {{Text::OptAny, ""}, {Text::OptHiRes, "hires:true"}};
+const FilterOption kContentOptions[] = {{Text::OptAny, ""}, {Text::OptClean, "explicit:false"},
+                                        {Text::OptExplicit, "explicit:true"}};
 
 const FilterOption* OptionsOf(int group, int& n) {
     switch (group) {
@@ -157,11 +164,12 @@ const FilterOption* OptionsOf(int group, int& n) {
 int SearchController::filter_option_count(int group) { int n = 0; OptionsOf(group, n); return n; }
 const char* SearchController::filter_label(int group, int option) {
     int n = 0; const FilterOption* o = OptionsOf(group, n);
-    return (o && option >= 0 && option < n) ? o[option].label : "";
+    return (o && option >= 0 && option < n) ? ui::text(o[option].label) : "";
 }
 const char* SearchController::filter_group_title(int group) {
-    static const char* t[] = {"Length", "Years", "Quality", "Content"};
-    return (group >= 0 && group < FilterGroupCount) ? t[group] : "";
+    static const ui::Text t[] = {ui::Text::FilterLength, ui::Text::FilterYears, ui::Text::FilterQuality,
+                                 ui::Text::FilterContent};
+    return (group >= 0 && group < FilterGroupCount) ? ui::text(t[group]) : "";
 }
 void SearchController::set_filter(int group, int option) {
     if (group < 0 || group >= FilterGroupCount || option < 0 || option >= filter_option_count(group)) return;
@@ -192,10 +200,10 @@ bool SearchController::search(const std::string& typed_text, const std::string& 
     const std::string query_text = effective_query(typed_text);
     last_error_.clear();
     results_.clear();
-    clear_selection();
+    // The selection is kept across searches: it is what the person is collecting while exploring.
 
     if (!pool_) {
-        last_error_ = "No account configured (set app_id/app_secret, then run login).";
+        last_error_ = ui::text(ui::Text::ErrNoAccount);
         ++revision_;
         return false;
     }
@@ -206,8 +214,8 @@ bool SearchController::search(const std::string& typed_text, const std::string& 
     const std::vector<std::string> terms = query_dsl::ExtractSearchTerms(ast);
     if (terms.empty()) {
         last_error_ = query_text.find_first_not_of(" \t") == std::string::npos
-                          ? "Type an artist, album or song to search."
-                          : "Add a name to search for, e.g. an artist, album or song, along with the duration or year.";
+                          ? ui::text(ui::Text::ErrTypeSomething)
+                          : ui::text(ui::Text::ErrAddName);
         ++revision_;
         return false;
     }
@@ -231,7 +239,7 @@ bool SearchController::search(const std::string& typed_text, const std::string& 
 
     const std::vector<int> cands = pool_->candidates(sel);
     if (cands.empty()) {
-        last_error_ = "No account configured (set app_id/app_secret, then run login).";
+        last_error_ = ui::text(ui::Text::ErrNoAccount);
         ++revision_;
         return false;
     }
@@ -323,6 +331,7 @@ bool SearchController::search(const std::string& typed_text, const std::string& 
     for (auto& [score, r] : scored) results_.push_back(std::move(r));
 
     sort_keys_.clear();
+    recent_.add(typed_text);
     ++revision_;
     return true;
 }
@@ -405,12 +414,42 @@ void ApplySort(std::vector<query_dsl::SearchResult>& results, const std::vector<
         });
 }
 
+namespace {
+presenter::SelectedItem ToSelected(const query_dsl::SearchResult& r) {
+    presenter::SelectedItem it;
+    it.id = r.id; it.title = r.title; it.type = r.type;
+    it.artist = r.type == "artist" ? std::string() : r.artist;
+    it.duration = r.duration; it.tracks = r.tracks;
+    return it;
+}
+} // namespace
+
 void SearchController::toggle_selected(int index) {
     if (index < 0 || (size_t)index >= results_.size()) return;
-    const std::string& id = results_[(size_t)index].id;
-    if (downloaded_ids_.count(id)) return;  // already on disk — not selectable
-    if (selected_ids_.count(id)) selected_ids_.erase(id);
-    else selected_ids_.insert(id);
+    const query_dsl::SearchResult& r = results_[(size_t)index];
+    if (downloaded_ids_.count(r.id)) return;  // already on disk — not selectable
+    if (selected_ids_.count(r.id)) deselect(r.id);
+    else {
+        selected_ids_.insert(r.id);
+        selected_order_.push_back(ToSelected(r));
+        ++revision_;
+    }
+}
+
+void SearchController::deselect(const std::string& id) {
+    if (!selected_ids_.erase(id)) return;
+    selected_order_.erase(std::remove_if(selected_order_.begin(), selected_order_.end(),
+                                         [&](const presenter::SelectedItem& i) { return i.id == id; }),
+                          selected_order_.end());
+    ++revision_;
+}
+
+void SearchController::select_all() {
+    for (const query_dsl::SearchResult& r : results_) {
+        if (downloaded_ids_.count(r.id) || selected_ids_.count(r.id)) continue;
+        selected_ids_.insert(r.id);
+        selected_order_.push_back(ToSelected(r));
+    }
     ++revision_;
 }
 
@@ -420,7 +459,11 @@ bool SearchController::is_selected(int index) const {
 }
 
 void SearchController::clear_selection() {
-    if (!selected_ids_.empty()) { selected_ids_.clear(); ++revision_; }
+    if (!selected_ids_.empty()) { selected_ids_.clear(); selected_order_.clear(); ++revision_; }
+}
+
+presenter::SelectionSummary SearchController::selection_summary(const std::string& quality) const {
+    return presenter::summarize(selected_order_, quality);
 }
 
 void SearchController::refresh_downloaded(const std::string& download_dir,

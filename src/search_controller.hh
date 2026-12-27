@@ -10,10 +10,13 @@
 // methods are exercised headlessly by gui_main.cc's --selftest.
 
 #include "query_dsl.hh"
+#include "recent_searches.hh"
+#include "selection_summary.hh"
 
 #include <api/service.hh>
 
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <set>
 #include <string>
@@ -111,6 +114,11 @@ public:
     bool is_selected(int index) const;
     const std::set<std::string>& selected() const { return selected_ids_; }
     void clear_selection();
+    void select_all();                              // every visible result that is not already downloaded
+    void deselect(const std::string& id);           // by id: the item may no longer be in the results
+    const std::vector<presenter::SelectedItem>& selected_items() const { return selected_order_; }
+    // Counts, total size/time and one line per item, for the summary bar or panel.
+    presenter::SelectionSummary selection_summary(const std::string& quality) const;
 
     // Re-checks results_ against the library catalog at `download_dir` for
     // files downloaded in exactly `quality` ("mp3"|"flac"|"flac-hi"|
@@ -133,6 +141,10 @@ public:
     void clear_filters();
     // What is really searched: "(typed text) duration:<3m hires:true". Just the text when no button is active.
     std::string effective_query(const std::string& typed) const;
+    // Recent searches: in memory until use_recent_file() gives them a file (the app passes RecentSearches::default_path()).
+    presenter::RecentSearches& recent() { return recent_; }
+    const presenter::RecentSearches& recent() const { return recent_; }
+    void use_recent_file(const std::filesystem::path& file) { recent_ = presenter::RecentSearches(file); ++revision_; }
     void toggle_filters() { filters_open_ = !filters_open_; ++revision_; }
     bool filters_open() const { return filters_open_; }
 
@@ -151,9 +163,11 @@ private:
     std::string last_error_;
     std::vector<SortKey> sort_keys_;
     std::set<std::string> selected_ids_;
+    std::vector<presenter::SelectedItem> selected_order_;   // what selected_ids_ stands for, in the order picked
     std::set<std::string> downloaded_ids_;
     bool cheatsheet_open_ = false;
     bool filters_open_ = false;
+    presenter::RecentSearches recent_{std::filesystem::path()};
     int filters_[FilterGroupCount] = {0, 0, 0, 0};
     uint64_t revision_ = 0;
 };
