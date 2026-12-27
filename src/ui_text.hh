@@ -74,6 +74,8 @@ namespace ui {
   X(FinishedToday, "Finished today", "Terminadas hoy") \
   X(FailedLabel, "Failed", "Fall\xC3\xB3") \
   X(TapToOpenFolder, "Tap a finished item to open its folder", "Toca una terminada para abrir su carpeta") \
+  X(ClearFinished, "Clear finished", "Limpiar terminadas") \
+  X(Retry, "Retry", "Reintentar") \
   X(NothingDownloading, "Nothing is downloading", "No hay descargas en curso") \
   X(FilterLibrary, "Filter your library\xE2\x80\xA6", "Filtra tu biblioteca\xE2\x80\xA6") \
   X(OpenFolder, "Open folder", "Abrir carpeta") \

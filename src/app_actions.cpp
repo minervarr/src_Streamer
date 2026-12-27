@@ -140,8 +140,8 @@ bool AppActions::act(ui::Action action, int arg, const std::string& text) {
         return true;
     }
     case Action::LibraryRemove:
-        library_.clear_selection();
-        library_.toggle_selected(arg);
+        // arg >= 0: that album alone; arg < 0: whatever is selected. Either way the controller asks for confirmation.
+        if (arg >= 0) { library_.clear_selection(); library_.toggle_selected(arg); }
         library_.request_delete();
         return true;
     case Action::SignIn:
