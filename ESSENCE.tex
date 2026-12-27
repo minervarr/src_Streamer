@@ -39,6 +39,14 @@ Bundled (submodules, folder named like the repository): \code{third\_party/src\_
 \section*{How another application embeds it}
 Add as a submodule \code{src\_Streamer}, init its submodules (recursive), \code{add\_subdirectory}, link \code{streamer\_core} and use the presenters. For a binary front end write your own \code{main()} like \code{test\_Streamer/cli/main.cpp}.
 
+\section*{Presenters (all in \code{src/}, no drawing, tested without a window)}
+\begin{itemize}
+\item \code{SearchController} (search, button filters, selection that survives new searches, recent searches), \code{LibraryController} (filter, sort, delete with confirmation), \code{SettingsController}.
+\item \code{selection\_summary} (counts, total time, estimated size per item and quality), \code{recent\_searches} (persistent list), \code{download\_queue} (waiting/running/done/failed jobs, progress, retry, worker thread).
+\item \code{ui\_text} (every word of the interfaces in English and Spanish, one table), \code{ui\_actions.hh} (the list of every action an interface can trigger), \code{AppActions} (\code{app\_actions.cpp}: the single implementation of each action; the host only supplies open-folder, play and copy callbacks).
+\item Parity check: \code{test\_Streamer/tests/parity\_test.cc} fails when either interface does not use an action of \code{ui\_actions.hh}, unless it is listed in \code{ui::impossible\_list()} \emph{and} named in the next section.
+\end{itemize}
+
 \section*{Declared impossible}
 (none yet) Any capability that cannot exist on a platform is listed here with the technical reason.
 
