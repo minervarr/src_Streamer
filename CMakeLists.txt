@@ -19,7 +19,7 @@ endif()
 
 # ── Release optimization ────────────────────────────────────────────────────
 # Everything here is set before the first add_subdirectory() so the vendored
-# curl / sqlite3 / src_KobuzapiLib targets inherit it too: a download tool
+# curl / sqlite3 / src_QobuzApi targets inherit it too: a download tool
 # spends most of its cycles inside libcurl and the tag writer, not inside src/, so
 # optimizing only our own translation units would miss the hot code.
 
@@ -116,8 +116,8 @@ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY         "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_RELEASE "${CMAKE_BINARY_DIR}")
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY_DEBUG   "${CMAKE_BINARY_DIR}")
 
-# Paths into Kobuzapi++ (submodule src_KobuzapiLib, folder named like its repository)
-set(KOBUZAPI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/src_KobuzapiLib")
+# Paths into Kobuzapi++ (submodule src_QobuzApi, folder named like its repository)
+set(KOBUZAPI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/src_QobuzApi")
 
 # ── bundled curl ───────────────────────────────────────────────────
 # Desktop only. On Android, arc_net and arc_tag cross-compile their own curl
@@ -169,7 +169,7 @@ add_subdirectory(third_party/curl)
 
 endif() # NOT ANDROID
 
-# ── Kobuzapi++ (src_KobuzapiLib: kobuzapi_core, arc_util, arc_net, arc_tag) ─────
+# ── Kobuzapi++ (src_QobuzApi: kobuzapi_core, arc_util, arc_net, arc_tag) ─────
 # The CURL::libcurl target above must exist before this — arc_net links against
 # it directly instead of streamer re-implementing http.cc compilation itself.
 add_subdirectory(${KOBUZAPI_ROOT} ${CMAKE_BINARY_DIR}/kobuzapi_core)

@@ -1,6 +1,6 @@
 [submodule "third_party/curl"]
 	path = third_party/curl
 	url = https://github.com/curl/curl.git
-[submodule "third_party/src_KobuzapiLib"]
-	path = third_party/src_KobuzapiLib
-	url = https://github.com/minervarr/src_KobuzapiLib.git
+[submodule "third_party/src_QobuzApi"]
+	path = third_party/src_QobuzApi
+	url = https://github.com/minervarr/src_QobuzApi.git

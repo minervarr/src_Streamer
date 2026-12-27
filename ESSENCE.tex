@@ -19,7 +19,7 @@ Streamer is a Qobuz music downloader and library manager, identical on Linux, Wi
 
 \section*{What is deliberately NOT inside, and why}
 \begin{itemize}[nosep]
-\item Every interface: views, theme, widgets, window glue, fonts, icons. They are per platform and different by design (phone: touch, sheets, bottom navigation; desktop: wide table, side panel, keyboard). They live in \code{src\_linux\_Streamer}, \code{src\_windows\_Streamer} and \code{src\_android\_Streamer}, which embed this repository as a submodule. The drawing library \code{src\_VkCanvasLbLaw} (with \code{src\_VulkanFontEngine}) and the font data \code{assets-fonts} are libraries of the interfaces, not of the engine.
+\item Every interface: views, theme, widgets, window glue, fonts, icons. They are per platform and different by design (phone: touch, sheets, bottom navigation; desktop: wide table, side panel, keyboard). They live in \code{src\_linux\_Streamer}, \code{src\_windows\_Streamer} and \code{src\_android\_Streamer}, which embed this repository as a submodule. The drawing library \code{src\_VulkanCanvas} (with \code{src\_VulkanFontEngine}) and the font data \code{assets-fonts} are libraries of the interfaces, not of the engine.
 \item The command-line program \code{streamer} and \code{streamer\_gui\_capture}: developer tools, in \code{test\_Streamer}. Build/run scripts and packaging: the platform repositories (and \code{test\_Streamer/packaging} until the Linux one ships it).
 \item Android project (Gradle, Java activity, manifest, signing, CA bundle): \code{src\_android\_Streamer}.
 \item Tests: \code{test\_Streamer} (\code{query\_dsl\_test}, \code{presenters\_test}, the interface self-tests). Documentation and the sketches' specification: \code{doc\_Streamer} (\code{UI\_REDESIGN.tex}, \code{SMART\_SEARCH.tex}).
@@ -29,12 +29,12 @@ Streamer is a Qobuz music downloader and library manager, identical on Linux, Wi
 \begin{itemize}[nosep]
 \item A top-level \code{CMakeLists.txt} that \code{add\_subdirectory}'s this repository (target \code{streamer\_core}) and its own \code{gui/}.
 \item Its own interface (the design in \code{doc\_Streamer/UI\_REDESIGN.tex}), built only on the presenters, the search language and the backend.
-\item Its window glue (a copy, per the author's rule: copy and paste is cheaper than a repository), the drawing library as a submodule \code{third\_party/src\_VkCanvasLbLaw}, the fonts as \code{assets/fonts}, entry point, build scripts, packaging.
+\item Its window glue (a copy, per the author's rule: copy and paste is cheaper than a repository), the drawing library as a submodule \code{third\_party/src\_VulkanCanvas}, the fonts as \code{assets/fonts}, entry point, build scripts, packaging.
 \item Android additionally: \code{libcurl} and \code{libarchive} cross-built (\code{src\_android\_ArchiveEngine/cmake}), the Gradle module, \code{ui\_min\_text\_size.gen.h} copied from a desktop build, \code{cacert.pem}.
 \end{itemize}
 
 \section*{Libraries}
-Bundled (submodules, folder named like the repository): \code{third\_party/src\_KobuzapiLib} (Qobuz API client, which bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} (desktop; on Android the platform repository cross-compiles its own); tagging needs no library (\code{arc\_tag}). Fetched at configure time: tomlplusplus, SQLite amalgamation.
+Bundled (submodules, folder named like the repository): \code{third\_party/src\_QobuzApi} (Qobuz API client, which bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} (desktop; on Android the platform repository cross-compiles its own); tagging needs no library (\code{arc\_tag}). Fetched at configure time: tomlplusplus, SQLite amalgamation.
 
 \section*{How another application embeds it}
 Add as a submodule \code{src\_Streamer}, init its submodules (recursive), \code{add\_subdirectory}, link \code{streamer\_core} and use the presenters. For a binary front end write your own \code{main()} like \code{test\_Streamer/cli/main.cpp}.
@@ -52,10 +52,10 @@ Add as a submodule \code{src\_Streamer}, init its submodules (recursive), \code{
 
 \section*{Decisions}
 \begin{itemize}[nosep]
-\item 2026-12-26: CLI moved to \code{test\_}. Android nesting inverted; \code{third\_party/src\_KobuzapiLib} at the flattened \code{main}.
+\item 2026-12-26: CLI moved to \code{test\_}. Android nesting inverted; \code{third\_party/src\_QobuzApi} at the flattened \code{main}.
 \item 2026-12-27: \code{third\_party/taglib} removed; tagging is \code{arc\_tag} in \code{src\_ArchiveEngine}.
 \item 2026-12-27: the search box language (\code{query\_dsl}, \code{duration}) lives in \code{src/}; see \code{doc\_Streamer/SMART\_SEARCH.tex}.
-\item 2026-12-27: \emph{one interface per platform} (Streamer only). \code{gui/}, \code{third\_party/src\_VkCanvasLbLaw}, \code{assets/} left this repository: the current interface moved unchanged to the three platform repositories, where it is redesigned (UI\_REDESIGN.tex). The three controllers moved to \code{src/} as presenters. Undo: the previous commit of this repository holds the shared GUI.
+\item 2026-12-27: \emph{one interface per platform} (Streamer only). \code{gui/}, \code{third\_party/src\_VulkanCanvas}, \code{assets/} left this repository: the current interface moved unchanged to the three platform repositories, where it is redesigned (UI\_REDESIGN.tex). The three controllers moved to \code{src/} as presenters. Undo: the previous commit of this repository holds the shared GUI.
 \item 2026-12-27: the desktop views are copied, not shared, between \code{src\_linux\_Streamer} and \code{src\_windows\_Streamer} (author's copy-and-paste rule); the Windows one starts as a copy of the Linux one.
 \end{itemize}
 \end{document}
