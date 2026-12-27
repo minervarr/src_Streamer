@@ -147,6 +147,9 @@ public:
     presenter::RecentSearches& recent() { return recent_; }
     const presenter::RecentSearches& recent() const { return recent_; }
     void use_recent_file(const std::filesystem::path& file) { recent_ = presenter::RecentSearches(file); ++revision_; }
+    // The phone shows the picked items in a sheet that opens from the selection bar.
+    bool selection_sheet_open() const { return sheet_open_; }
+    void toggle_selection_sheet() { sheet_open_ = !sheet_open_; ++revision_; }
     void toggle_filters() { filters_open_ = !filters_open_; ++revision_; }
     bool filters_open() const { return filters_open_; }
 
@@ -169,6 +172,7 @@ private:
     std::set<std::string> downloaded_ids_;
     bool cheatsheet_open_ = false;
     bool filters_open_ = false;
+    bool sheet_open_ = false;
     presenter::RecentSearches recent_{std::filesystem::path()};
     int filters_[FilterGroupCount] = {0, 0, 0, 0};
     uint64_t revision_ = 0;

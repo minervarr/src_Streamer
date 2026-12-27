@@ -54,8 +54,8 @@ namespace ui {
   X(Opt1990s, "1990s", "1990s") \
   X(OptOlder, "Older", "Anteriores") \
   X(OptHiRes, "Hi-Res", "Hi-Res") \
-  X(OptClean, "Clean only", "Sin expl\xC3\xADcito") \
-  X(OptExplicit, "Explicit only", "Solo expl\xC3\xADcito") \
+  X(OptClean, "Clean only", "Sin expl\xC3\xAD" "cito") \
+  X(OptExplicit, "Explicit only", "Solo expl\xC3\xAD" "cito") \
   X(OptSmart, "Smart", "Inteligente") \
   X(OptRegionAuto, "Auto", "Auto") \
   X(OptRegionAll, "All", "Todas") \
@@ -105,7 +105,7 @@ namespace ui {
   X(ExampleMoreThanFive, "more than 5 minutes", "m\xC3\xA1s de 5 minutos") \
   X(ExampleSince2010, "since 2010", "desde 2010") \
   X(ExampleHires, "hires", "hires") \
-  X(ExampleNoExplicit, "no explicit", "sin expl\xC3\xADcito") \
+  X(ExampleNoExplicit, "no explicit", "sin expl\xC3\xAD" "cito") \
   X(ExampleBetween, "between 3 and 5 min", "entre 3 y 5 min")
 
 enum class Text {
