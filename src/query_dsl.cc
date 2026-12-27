@@ -826,34 +826,45 @@ bool TermMatches(const std::string& term, const SearchResult& r) {
 
 // ── Terms for the remote search ─────────────────────────────────────────────
 
-void CollectBranch(const QueryNode& node, std::vector<std::string>& parts) {
+// Every way the query can be satisfied, as lists of name words: AND multiplies the alternatives, OR adds them, NOT
+// contributes nothing. "(miles or coltrane) hires" gives {miles} and {coltrane}. Capped so a pathological query stays cheap.
+using Alternatives = std::vector<std::vector<std::string>>;
+constexpr size_t kMaxAlternatives = 8;
+
+Alternatives Branches(const QueryNode& node) {
     switch (node.kind) {
     case NodeKind::Term:
-        if (!node.term.empty()) parts.push_back(node.term);
-        break;
+        return {node.term.empty() ? std::vector<std::string>{} : std::vector<std::string>{node.term}};
     case NodeKind::Filter: {
         const auto& f = node.filter.field;
         if ((f == "artist" || f == "title" || f == "album") && !node.filter.value.empty())
-            parts.push_back(node.filter.value);
-        break;
+            return {{node.filter.value}};
+        return {{}};
     }
-    case NodeKind::And:
-    case NodeKind::Or:
-        if (node.left)  CollectBranch(*node.left,  parts);
-        if (node.right) CollectBranch(*node.right, parts);
-        break;
     case NodeKind::Not:
-        break; // never search for what the person excluded
+        return {{}};
+    case NodeKind::Or: {
+        Alternatives out = node.left ? Branches(*node.left) : Alternatives{{}};
+        Alternatives r = node.right ? Branches(*node.right) : Alternatives{{}};
+        out.insert(out.end(), r.begin(), r.end());
+        if (out.size() > kMaxAlternatives) out.resize(kMaxAlternatives);
+        return out;
     }
-}
-
-void FlattenOr(const QueryNode& node, std::vector<const QueryNode*>& branches) {
-    if (node.kind == NodeKind::Or && node.left && node.right) {
-        FlattenOr(*node.left, branches);
-        FlattenOr(*node.right, branches);
-    } else {
-        branches.push_back(&node);
+    case NodeKind::And: {
+        Alternatives a = node.left ? Branches(*node.left) : Alternatives{{}};
+        Alternatives b = node.right ? Branches(*node.right) : Alternatives{{}};
+        Alternatives out;
+        for (const auto& x : a)
+            for (const auto& y : b) {
+                if (out.size() >= kMaxAlternatives) break;
+                std::vector<std::string> m = x;
+                m.insert(m.end(), y.begin(), y.end());
+                out.push_back(std::move(m));
+            }
+        return out;
     }
+    }
+    return {{}};
 }
 
 void CollectTypeHints(const QueryNode& node, std::vector<std::string>& out) {
@@ -980,13 +991,9 @@ bool Match(const QueryNode& node, const SearchResult& r) {
 }
 
 std::vector<std::string> ExtractSearchTerms(const QueryNode& node) {
-    std::vector<const QueryNode*> branches;
-    FlattenOr(node, branches);
     std::vector<std::string> out;
     std::set<std::u32string> seenBranch;
-    for (const QueryNode* b : branches) {
-        std::vector<std::string> parts;
-        CollectBranch(*b, parts);
+    for (const auto& parts : Branches(node)) {
         std::string joined;
         std::set<std::u32string> seen;
         for (const std::string& p : parts) {

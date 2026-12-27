@@ -231,6 +231,9 @@ add_library(streamer_core STATIC
     src/search.cpp
     src/duration.cpp
     src/query_dsl.cc
+    src/search_controller.cc
+    src/library_controller.cc
+    src/settings_controller.cc
     src/inspect.cpp
     src/url.cpp
     src/extras.cpp

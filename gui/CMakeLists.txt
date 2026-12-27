@@ -186,10 +186,7 @@ set(_gui_sources
     src/gui_main.cc
     src/streamer_app.cc
     src/fonts.cc
-    src/library_controller.cc
     src/library_view.cc
-    src/search_controller.cc
-    src/settings_controller.cc
     src/views.cc
     ${_gui_host_sources}
 )
