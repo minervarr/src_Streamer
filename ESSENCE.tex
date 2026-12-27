@@ -30,7 +30,7 @@ Streamer is a Qobuz music downloader and library manager, identical on Linux, Wi
 \item A top-level \code{CMakeLists.txt} that \code{add\_subdirectory}'s this repository (target \code{streamer\_core}) and its own \code{gui/}.
 \item Its own interface (the design in \code{doc\_Streamer/UI\_REDESIGN.tex}), built only on the presenters, the search language and the backend.
 \item Its window glue (a copy, per the author's rule: copy and paste is cheaper than a repository), the drawing library as a submodule \code{third\_party/src\_VulkanCanvas}, the fonts as \code{assets/fonts}, entry point, build scripts, packaging.
-\item Android additionally: \code{libcurl} and \code{libarchive} cross-built (\code{src\_android\_ArchiveEngine/cmake}), the Gradle module, \code{ui\_min\_text\_size.gen.h} copied from a desktop build, \code{cacert.pem}.
+\item Android additionally: \code{libcurl} and \code{libarchive} cross-built (recipe in \code{doc\_ArchiveEngine}), the Gradle module, \code{ui\_min\_text\_size.gen.h} copied from a desktop build, \code{cacert.pem}.
 \end{itemize}
 
 \section*{Libraries}
