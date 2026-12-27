@@ -1,12 +1,6 @@
 [submodule "third_party/curl"]
 	path = third_party/curl
 	url = https://github.com/curl/curl.git
-[submodule "assets/fonts"]
-	path = assets/fonts
-	url = https://github.com/minervarr/assets-fonts
 [submodule "third_party/src_KobuzapiLib"]
 	path = third_party/src_KobuzapiLib
 	url = https://github.com/minervarr/src_KobuzapiLib.git
-[submodule "third_party/src_VkCanvasLbLaw"]
-	path = third_party/src_VkCanvasLbLaw
-	url = https://github.com/minervarr/src_VkCanvasLbLaw.git

@@ -1,19 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 project(streamer LANGUAGES C CXX)
 
-# ---- Bundled first-party library (submodule named like its repository): third_party/src_VkCanvasLbLaw, which
-# itself bundles src_VulkanFontEngine. Override with -DVK_CANVAS_DIR=... -DFONT_ENGINE_DIR=...
-# src_VkCompute is not used by this program: no VKC_DIR any more.
-set(VK_CANVAS_DIR   "${CMAKE_CURRENT_LIST_DIR}/third_party/src_VkCanvasLbLaw" CACHE PATH "src_VkCanvasLbLaw (submodule)")
-set(FONT_ENGINE_DIR "${VK_CANVAS_DIR}/src_VulkanFontEngine" CACHE PATH "src_VulkanFontEngine (nested in src_VkCanvasLbLaw)")
-
-# Per-platform window glue is NOT part of this repository. The platform that builds the GUI says where its copy
-# is: test_Streamer sets STREAMER_GLUE_LINUX_DIR (test_VkCanvasLbLaw/glue/linux), src_android_Streamer sets
-# STREAMER_GLUE_ANDROID_DIR (its own glue/android), a Windows repo sets STREAMER_GLUE_WINDOWS_DIR.
-# Recipes: doc_VkCanvasLbLaw/recipes.
-set(STREAMER_GLUE_LINUX_DIR   "" CACHE PATH "Linux Wayland glue dir (vk_canvas_wayland, app_shell_wayland)")
-set(STREAMER_GLUE_ANDROID_DIR "" CACHE PATH "Android glue dir (android_platform.cc, app_shell/)")
-set(STREAMER_GLUE_WINDOWS_DIR "" CACHE PATH "Windows glue dir (win32_platform.cc, host/)")
+# This repository holds no drawing code: the interface of each platform lives in its platform repository
+# (src_linux_Streamer, src_windows_Streamer, src_android_Streamer), which embeds this one and links streamer_core.
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -258,34 +247,3 @@ if(MSVC)
 endif()
 
 # The `streamer` command-line executable (developer CLI) is built by test_Streamer/cli.
-
-# ── new cross-platform GUI (Vulkan/vk_canvas) ───────────────────────────────
-# Needs a Slang shader compiler (Vulkan SDK / shader-slang) at build time, so
-# a box without one must still configure. Override with -DSTREAMER_GUI=ON/OFF
-# and -DVCE_SLANGC=/path/to/slangc.
-if(ANDROID)
-    set(_gui_default ON)   # the GUI *is* the app there; there is no CLI
-elseif(WIN32)
-    set(_gui_default ON)
-elseif(UNIX)
-    set(_gui_default OFF)
-    if(VCE_SLANGC OR DEFINED ENV{VULKAN_SDK})
-        set(_gui_default ON)
-    else()
-        find_program(_slangc_probe slangc)
-        if(_slangc_probe)
-            set(_gui_default ON)
-        endif()
-    endif()
-    # Without the Wayland glue (not in this repository) the desktop GUI cannot be built: configure the backend only.
-    if(NOT STREAMER_GLUE_LINUX_DIR)
-        set(_gui_default OFF)
-    endif()
-endif()
-option(STREAMER_GUI "Build the new Vulkan/vk_canvas GUI" ${_gui_default})
-if(STREAMER_GUI)
-    # The tests (streamer_gui_selftest) are registered by the sibling repository test_Streamer.
-    add_subdirectory(gui)
-else()
-    message(STATUS "gui skipped (no slangc found; pass -DSTREAMER_GUI=ON + -DVCE_SLANGC=/path/to/slangc)")
-endif()

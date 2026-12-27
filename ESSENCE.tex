@@ -1,45 +1,53 @@
 \documentclass[11pt,a4paper]{article}
 \usepackage[T1]{fontenc}\usepackage{lmodern}\usepackage[margin=2.2cm]{geometry}\usepackage{enumitem}
 \newcommand{\code}[1]{\texttt{#1}}
-\title{src\_Streamer --- ESSENCE}\author{Streamer}\date{2026-12-26}
+\title{src\_Streamer --- ESSENCE}\author{Streamer}\date{2026-12-27}
 \begin{document}\maketitle
 \section*{What the essential code is}
-Streamer is a Qobuz music downloader and library manager, identical on Linux, Windows and Android. Following the default for graphical applications, \emph{the GUI is shared} by desktop and phone and therefore lives here. The repository root is the program (no \code{core/} wrapper):
+Streamer is a Qobuz music downloader and library manager, identical on Linux, Windows and Android in what it \emph{can do}. It is \textbf{not} identical in how it looks: the graphical interface is not shared (decision of 2026-12-27, Streamer only). This repository holds everything that does not draw. The repository root is the program (no \code{core/} wrapper):
 \begin{itemize}[nosep]
-\item \code{src/}: \code{streamer\_core}, the backend shared by every front end (account pool, config, download, library, history, search, URL parsing, inspection, backup, i18n, service factory). A static library, no \code{main()}.
-\item \code{gui/}: the Vulkan GUI (\code{streamer\_gui}), built on the bundled libraries \code{third\_party/src\_VkCanvasLbLaw} (with \code{app\_shell}), which itself bundles \code{src\_VulkanFontEngine}. It is an executable on Linux (Wayland) and Windows and a shared library loaded by NativeActivity on Android. \code{gui/src/os/android\_main.cc} is the Android entry point; it stays because it is tiny, application knowledge, and the only file the shared GUI target needs on that platform (a platform repository may replace it).
-\item \code{CMakeLists.txt}: configures standalone (\code{cmake -S src\_Streamer}); GUI on when a Slang compiler is found \emph{and} \code{STREAMER\_GLUE\_LINUX\_DIR} is given (always on Windows/Android, which must give their glue).
-\item \code{assets/fonts} (data submodule \code{assets-fonts}) and \code{assets/icons/matrix-icons.otf}: the fonts the GUI opens. \code{VERSION}, \code{LICENSE}.
+\item \code{src/}: \code{streamer\_core}, a static library with no \code{main()} and no drawing code.
+  \begin{itemize}[nosep]
+  \item \emph{Backend}: account pool, config, download, library catalogue, history, search, URL parsing, inspection, backup, i18n, service factory.
+  \item \emph{Search language}: \code{query\_dsl} and \code{duration}.
+  \item \emph{Presenters} (state and actions behind every screen, no pixels, no window, no pointer coordinates): \code{SearchController}, \code{LibraryController}, \code{SettingsController}, and the ones for the selection summary, the download queue and the recent searches, and the interface texts in English and Spanish.
+  \end{itemize}
+\item \code{CMakeLists.txt}: configures standalone (\code{cmake -S src\_Streamer}) and builds \code{streamer\_core} only. \code{VERSION}, \code{LICENSE}.
 \end{itemize}
+
+\textbf{Parity rule.} Whatever one interface can do, the other can do, unless it is technically impossible. A capability is implemented once, in a presenter; each interface only decides how to show it. A capability reachable from one interface only is a bug, unless listed under ``Declared impossible'' below.
 
 \section*{What is deliberately NOT inside, and why}
 \begin{itemize}[nosep]
-\item The command-line program \code{streamer} (was \code{src/main.cpp}) and \code{streamer\_gui\_capture} (headless screenshot tool, was \code{gui/tools/capture}): developer tools, now in \code{test\_Streamer/cli} and \code{test\_Streamer/tools/capture}. Decision: the product is the GUI; a CLI is for developers, so CLI11 is no longer a dependency of this repository.
-\item Build/run scripts (\code{scripts/linux/build.sh}, \code{scripts/windows/build.bat}): per platform, now in \code{test\_Streamer/scripts}. Packaging (Arch \code{PKGBUILD}, Inno Setup \code{.iss}): \code{test\_Streamer/packaging/arch} until a Linux platform repository exists, and \code{src\_windows\_Streamer}.
-\item Android project (Gradle, Java activity, manifest, signing, the CA bundle and the generated APK assets): \code{src\_android\_Streamer}, which contains this repository as a submodule. The old nested \code{android} and \code{packaging/windows} submodules were removed (dependency goes upward only).
-\item Tests (\code{streamer\_gui\_selftest}): \code{test\_Streamer}. Documentation: \code{doc\_Streamer}.
+\item Every interface: views, theme, widgets, window glue, fonts, icons. They are per platform and different by design (phone: touch, sheets, bottom navigation; desktop: wide table, side panel, keyboard). They live in \code{src\_linux\_Streamer}, \code{src\_windows\_Streamer} and \code{src\_android\_Streamer}, which embed this repository as a submodule. The drawing library \code{src\_VkCanvasLbLaw} (with \code{src\_VulkanFontEngine}) and the font data \code{assets-fonts} are libraries of the interfaces, not of the engine.
+\item The command-line program \code{streamer} and \code{streamer\_gui\_capture}: developer tools, in \code{test\_Streamer}. Build/run scripts and packaging: the platform repositories (and \code{test\_Streamer/packaging} until the Linux one ships it).
+\item Android project (Gradle, Java activity, manifest, signing, CA bundle): \code{src\_android\_Streamer}.
+\item Tests: \code{test\_Streamer} (\code{query\_dsl\_test}, \code{presenters\_test}, the interface self-tests). Documentation and the sketches' specification: \code{doc\_Streamer} (\code{UI\_REDESIGN.tex}, \code{SMART\_SEARCH.tex}).
 \end{itemize}
 
 \section*{What each platform repository must provide}
 \begin{itemize}[nosep]
-\item Android (\code{src\_android\_Streamer}): top-level CMake that sets \code{STREAMER\_ANDROID\_ASSETS\_DIR} (the Gradle module's \code{src/main/assets}) and \code{STREAMER\_GLUE\_ANDROID\_DIR} (its own copy of \code{test\_VkCanvasLbLaw/glue/android}: \code{android\_platform.cc}, \code{app\_shell} Host and \code{AppShellActivity.java}, which Gradle adds to \code{srcDirs}), provides \code{ui\_min\_text\_size.gen.h} (copied from a desktop build, it cannot be generated under the NDK) and \code{add\_subdirectory}'s this repository; Gradle module, Java activity, \code{cacert.pem}, signing.
-\item Linux/Windows desktop: the window glue (\code{STREAMER\_GLUE\_LINUX\_DIR}: Wayland, \code{vk\_canvas\_wayland} and \code{app\_shell\_wayland}; \code{STREAMER\_GLUE\_WINDOWS\_DIR}: Win32 \code{win32\_platform.cc} and \code{host/}). \code{test\_Streamer} points the first at \code{test\_VkCanvasLbLaw/glue/linux}; a future \code{src\_linux\_Streamer} / the existing incomplete \code{src\_windows\_Streamer} would own packaging, \code{.desktop}, icons, installer, and should embed this repository as a submodule.
+\item A top-level \code{CMakeLists.txt} that \code{add\_subdirectory}'s this repository (target \code{streamer\_core}) and its own \code{gui/}.
+\item Its own interface (the design in \code{doc\_Streamer/UI\_REDESIGN.tex}), built only on the presenters, the search language and the backend.
+\item Its window glue (a copy, per the author's rule: copy and paste is cheaper than a repository), the drawing library as a submodule \code{third\_party/src\_VkCanvasLbLaw}, the fonts as \code{assets/fonts}, entry point, build scripts, packaging.
+\item Android additionally: \code{libcurl} and \code{libarchive} cross-built (\code{src\_android\_ArchiveEngine/cmake}), the Gradle module, \code{ui\_min\_text\_size.gen.h} copied from a desktop build, \code{cacert.pem}.
 \end{itemize}
 
 \section*{Libraries}
-Bundled (submodules, folder named like the repository where it is ours): \code{third\_party/src\_KobuzapiLib} (Qobuz API client, which itself bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} (desktop; on Android the engine cross-compiles its own); tagging needs no library (\code{arc\_tag}); \code{assets/fonts}. Fetched at configure time: tomlplusplus, SQLite amalgamation. \code{third\_party/src\_VkCanvasLbLaw} (submodule; nests \code{src\_VulkanFontEngine}; cache variables \code{VK\_CANVAS\_DIR}, \code{FONT\_ENGINE\_DIR} override). \code{src\_VkCompute} is not used. The generator of the text-size floor (\code{AppShellMinTextSize.cmake}) needs the developer sibling \code{test\_VulkanFontEngine} (FreeType submodule initialised, or \code{-DFONT\_ENGINE\_TEST\_DIR=}); \code{test\_Streamer} sets it.
+Bundled (submodules, folder named like the repository): \code{third\_party/src\_KobuzapiLib} (Qobuz API client, which bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} (desktop; on Android the platform repository cross-compiles its own); tagging needs no library (\code{arc\_tag}). Fetched at configure time: tomlplusplus, SQLite amalgamation.
 
 \section*{How another application embeds it}
-Add as a submodule \code{src\_Streamer}, init its submodules (recursive), give the glue directory of your platform (\code{STREAMER\_GLUE\_LINUX\_DIR}, \code{\_ANDROID\_DIR} or \code{\_WINDOWS\_DIR}), and \code{add\_subdirectory}; link \code{streamer\_core} (backend) or build \code{streamer\_gui}. For a binary front end write your own \code{main()} like \code{test\_Streamer/cli/main.cpp}.
+Add as a submodule \code{src\_Streamer}, init its submodules (recursive), \code{add\_subdirectory}, link \code{streamer\_core} and use the presenters. For a binary front end write your own \code{main()} like \code{test\_Streamer/cli/main.cpp}.
+
+\section*{Declared impossible}
+(none yet) Any capability that cannot exist on a platform is listed here with the technical reason.
 
 \section*{Decisions}
 \begin{itemize}[nosep]
-\item 2026-12-26: CLI moved to \code{test\_}; GUI stays (shared). Undo: move \code{main.cpp} back and restore the \code{streamer} target in \code{CMakeLists.txt}.
-\item 2026-12-26: Android nesting inverted; \code{first\_party/KawusapiCC} (an alias, pointing to an old layout) replaced by \code{third\_party/src\_KobuzapiLib} at the current flattened \code{main}.
-\item Known: \code{assets/fonts} keeps its folder name because the repository is \code{assets-fonts} (a data repository, not a library; the GUI hard-codes the path).
-\item 2026-12-26: \code{src\_VkCanvasLbLaw} bundled as \code{third\_party/src\_VkCanvasLbLaw} (nests \code{src\_VulkanFontEngine}); window glue left the library, so the GUI takes it from \code{STREAMER\_GLUE\_<PLATFORM>\_DIR} (same pattern as InteractiveMap's \code{IM\_GLUE\_LINUX\_DIR}). Undo: revert the submodule and the three cache variables.
-\item 2026-12-27: \code{third\_party/taglib} removed; FLAC/MP3 tagging is \code{arc\_tag} in \code{src\_ArchiveEngine}.
-\item 2026-12-27: the search box language (\code{src/query\_dsl.*}) moved from \code{gui/src} to \code{src/} and was rewritten; durations are read by \code{src/duration.*}, shared with the CLI. Reason: GUI, CLI and tests need the same reading, and neither depends on the window system. See \code{doc\_Streamer/SMART\_SEARCH.tex}.
-\item 2026-12-27: \emph{decision, Streamer only}: the graphical interface stops being shared. Each platform repository draws its own (phone: touch, sheets; desktop: table, side panel, keyboard); \code{src\_Streamer} keeps what does not draw, including the presenters (\code{SearchController}, \code{LibraryController}, \code{SettingsController} and the new selection/queue ones). Parity rule: anything one interface can do, the other can do, unless technically impossible. While the migration is in progress \code{gui/} is still here; it leaves when \code{src\_linux\_Streamer} carries it. Full specification: \code{doc\_Streamer/UI\_REDESIGN.tex}.
+\item 2026-12-26: CLI moved to \code{test\_}. Android nesting inverted; \code{third\_party/src\_KobuzapiLib} at the flattened \code{main}.
+\item 2026-12-27: \code{third\_party/taglib} removed; tagging is \code{arc\_tag} in \code{src\_ArchiveEngine}.
+\item 2026-12-27: the search box language (\code{query\_dsl}, \code{duration}) lives in \code{src/}; see \code{doc\_Streamer/SMART\_SEARCH.tex}.
+\item 2026-12-27: \emph{one interface per platform} (Streamer only). \code{gui/}, \code{third\_party/src\_VkCanvasLbLaw}, \code{assets/} left this repository: the current interface moved unchanged to the three platform repositories, where it is redesigned (UI\_REDESIGN.tex). The three controllers moved to \code{src/} as presenters. Undo: the previous commit of this repository holds the shared GUI.
+\item 2026-12-27: the desktop views are copied, not shared, between \code{src\_linux\_Streamer} and \code{src\_windows\_Streamer} (author's copy-and-paste rule); the Windows one starts as a copy of the Linux one.
 \end{itemize}
 \end{document}
