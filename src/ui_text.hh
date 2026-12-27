@@ -60,6 +60,7 @@ namespace ui {
   X(OptRegionAuto, "Auto", "Auto") \
   X(OptRegionAll, "All", "Todas") \
   X(YourSelection, "Your selection", "Tu selecci\xC3\xB3n") \
+  X(SpaceToSelect, "Click rows or press Space to select", "Haz clic en filas o pulsa Espacio para seleccionar") \
   X(SelectedN, "%d selected", "%d seleccionados") \
   X(Total, "Total", "Total") \
   X(QualityLabel, "Quality", "Calidad") \

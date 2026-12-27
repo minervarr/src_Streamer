@@ -81,6 +81,16 @@ public:
     bool status_is_error() const { return status_is_error_; }
     void clear_status();
 
+    // Text filter and sort of the grid/table. visible() is the albums that match, in the chosen order, as indexes into
+    // albums(); the selection and delete work on ids, so filtering never changes what is selected.
+    enum class SortBy { Added, Title, Artist, Size };
+    void set_filter_text(const std::string& text);
+    const std::string& filter_text() const { return filter_; }
+    void sort_by(SortBy col);                    // choosing the same column again flips the direction
+    SortBy sort_column() const { return sort_; }
+    bool sort_ascending() const { return asc_; }
+    std::vector<int> visible() const;
+
     // Monotonic counter bumped on any state change, so the view can drive
     // animations and cache invalidation without duplicating state.
     uint64_t revision() const { return revision_; }
@@ -93,6 +103,9 @@ private:
     bool status_is_error_ = false;
     bool catalog_lost_ = false;
     bool delete_pending_ = false;
+    std::string filter_;
+    SortBy sort_ = SortBy::Added;
+    bool asc_ = true;
     uint64_t revision_ = 0;
 };
 

@@ -97,6 +97,8 @@ public:
     bool search(const std::string& query_text, const std::string& kind, int limit = 50);
 
     const std::vector<query_dsl::SearchResult>& results() const { return results_; }
+    // Puts results in place without asking the server: for tests and for the screenshot tool.
+    void set_results(std::vector<query_dsl::SearchResult> r) { results_ = std::move(r); ++revision_; }
     const std::string& last_error() const { return last_error_; }
 
     // See CycleSortKey's doc comment above — this drives the same 3-state

@@ -224,6 +224,7 @@ add_library(streamer_core STATIC
     src/recent_searches.cpp
     src/ui_text.cpp
     src/download_queue.cpp
+    src/app_actions.cpp
     src/search_controller.cc
     src/library_controller.cc
     src/settings_controller.cc

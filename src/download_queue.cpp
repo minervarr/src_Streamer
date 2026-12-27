@@ -58,6 +58,8 @@ DownloadQueue::DownloadQueue() : st_(std::make_shared<State>()) {}
 DownloadQueue::~DownloadQueue() {
     // Detach from the process-wide progress sink; a worker still running keeps the State alive and finishes harmlessly.
     dl::set_progress_sink(nullptr);
+    // A worker that outlives us must not ring a doorbell that no longer exists.
+    set_wake(nullptr);
 }
 
 void DownloadQueue::set_wake(Wake wake) {

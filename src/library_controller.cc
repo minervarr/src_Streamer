@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cctype>
 #include "library_controller.hh"
 
 #include <cstdio>
@@ -6,6 +8,59 @@
 namespace fs = std::filesystem;
 
 namespace libmgr {
+
+namespace {
+// Lowercase ASCII and drop accents the same cheap way search does, enough to make "beyonce" find "Beyoncé".
+std::string Plain(const std::string& in) {
+    std::string out;
+    for (size_t i = 0; i < in.size(); ++i) {
+        unsigned char ch = static_cast<unsigned char>(in[i]);
+        if (ch == 0xC3 && i + 1 < in.size()) {
+            const unsigned char n = static_cast<unsigned char>(in[++i]);
+            static const char* map = "aaaaaaaceeeeiiiidnooooo/ouuuuypy";   // U+00C0..U+00FF folded (0xA0 offset)
+            const unsigned char k = static_cast<unsigned char>((n & 0x3F));
+            out += (k < 32) ? map[k] : '?';
+            continue;
+        }
+        out += static_cast<char>(std::tolower(ch));
+    }
+    return out;
+}
+} // namespace
+
+void LibraryController::set_filter_text(const std::string& text) { filter_ = text; ++revision_; }
+
+void LibraryController::sort_by(SortBy col) {
+    if (sort_ == col) asc_ = !asc_;
+    else { sort_ = col; asc_ = true; }
+    ++revision_;
+}
+
+std::vector<int> LibraryController::visible() const {
+    std::vector<int> idx;
+    const std::string needle = Plain(filter_);
+    for (size_t i = 0; i < albums_.size(); ++i) {
+        if (!needle.empty()) {
+            const std::string hay = Plain(albums_[i].title + " " + albums_[i].artist_name + " " + albums_[i].label_name +
+                                          " " + albums_[i].country);
+            if (hay.find(needle) == std::string::npos) continue;
+        }
+        idx.push_back(static_cast<int>(i));
+    }
+    if (sort_ != SortBy::Added) {
+        auto key = [&](int i) {
+            const auto& e = albums_[static_cast<size_t>(i)];
+            return sort_ == SortBy::Title ? Plain(e.title) : Plain(e.artist_name);
+        };
+        std::stable_sort(idx.begin(), idx.end(), [&](int a, int b) {
+            const auto& x = albums_[static_cast<size_t>(a)];
+            const auto& y = albums_[static_cast<size_t>(b)];
+            if (sort_ == SortBy::Size) return asc_ ? x.bytes_on_disk < y.bytes_on_disk : y.bytes_on_disk < x.bytes_on_disk;
+            return asc_ ? key(a) < key(b) : key(b) < key(a);
+        });
+    }
+    return idx;
+}
 
 std::string format_bytes(int64_t bytes) {
     if (bytes < 0) bytes = 0;
