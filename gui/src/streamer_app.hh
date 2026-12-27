@@ -59,6 +59,7 @@ public:
         // ordinary frame path, because it IS the ordinary frame path.
         std::vector<std::string> captureScreens;   // "search" | "library" | "settings"
         std::string captureQuery;
+        std::string captureFilters;   // "4,0,1,0": opens the Filters panel with one option index per group
         std::string captureLibraryRoot;
         bool  captureLibrarySelect  = false;
         bool  captureLibraryConfirm = false;

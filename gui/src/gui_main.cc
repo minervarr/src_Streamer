@@ -1218,6 +1218,16 @@ int StreamerApp::run(const Options& opts) {
         else                        activeScreen = Screen::Search;
     };
     if (capturing) {
+        if (!opts.captureFilters.empty()) {
+            int g = 0;
+            for (size_t k = 0; k < opts.captureFilters.size() && g < search::SearchController::FilterGroupCount;) {
+                size_t e = opts.captureFilters.find(',', k);
+                if (e == std::string::npos) e = opts.captureFilters.size();
+                searchCtl.set_filter(g++, std::atoi(opts.captureFilters.substr(k, e - k).c_str()));
+                k = e + 1;
+            }
+            searchCtl.toggle_filters();
+        }
         if (!opts.captureQuery.empty()) {
             queryField.text = opts.captureQuery;
             queryField.cursorByte = queryField.text.size();

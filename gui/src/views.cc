@@ -159,7 +159,7 @@ void draw_search(Canvas& c, const Rect& area, const search::SearchController& ct
 
     // ── Search box + cheatsheet toggle + submit ─────────────────────────────
     float fieldH = rowH * 1.2f;
-    float cheatBtnW = fieldH, submitBtnW = area.w * 0.12f, filtersBtnW = area.w * 0.13f;
+    float cheatBtnW = fieldH, submitBtnW = area.w * 0.12f, filtersBtnW = area.w * 0.18f;
     Rect fieldRect = {area.x, y, area.w - cheatBtnW - submitBtnW - filtersBtnW - pad * 3.0f, fieldH};
     Rect filtersRect = {fieldRect.x + fieldRect.w + pad, y, filtersBtnW, fieldH};
     Rect cheatRect = {filtersRect.x + filtersRect.w + pad, y, cheatBtnW, fieldH};
