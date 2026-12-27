@@ -545,6 +545,21 @@ int run_selftest() {
         fs::remove_all(root);
     }
 
+    // ── login with e-mail and password: input checks (no network) ─────────
+    // Each of these must be refused BEFORE any request is made, and must leave the account untouched.
+    {
+        config::Account a;  a.app_id = "id"; a.app_secret = "secret"; a.user_id = "7"; a.auth_token = "old";
+        auto noSecret = a;  noSecret.app_secret.clear();
+        check(!qobuz::login_with_password(noSecret, "a@b.c", "pw").ok(),
+             "password login is refused without app_id/app_secret");
+        check(!qobuz::login_with_password(a, "not-an-email", "pw").ok(),
+             "password login is refused for an e-mail without '@'");
+        check(!qobuz::login_with_password(a, "a@b.c", "").ok(),
+             "password login is refused for an empty password");
+        check(a.auth_token == "old" && a.user_id == "7" && a.email.empty(),
+             "a refused password login leaves the account unchanged");
+    }
+
     // ── account::Pool: failover policy ────────────────────────────────────
     // The bug this exists for: a stored token expires, its account happens to
     // sit first in config.toml, and every command dies on a bare 401 while a
@@ -1474,6 +1489,13 @@ int StreamerApp::run(const Options& opts) {
                 } else if (hit.action == gui::ActLoginWithToken) {
                     settingsCtl.login_with_token(settingsFields[gui::FieldUserId].text,
                                                  settingsFields[gui::FieldAuthToken].text);
+                } else if (hit.action == gui::ActLoginWithPassword) {
+                    // The sign-in answer carries the user id, token and country: reload the fields from the
+                    // account afterwards, and forget the password the moment it has been used.
+                    if (settingsCtl.login_with_password(settingsFields[gui::FieldEmail].text,
+                                                        settingsFields[gui::FieldPassword].text))
+                        loadedAccountIdx = -1;
+                    settingsFields[gui::FieldPassword] = widgets::TextFieldState{};
                 } else if (hit.action == gui::ActExportAccounts) {
                     settingsCtl.export_to((config::config_path().parent_path() / "accounts-export.toml").string());
                 } else if (hit.action == gui::ActImportAccounts) {

@@ -38,6 +38,11 @@ public:
     // path exactly. Returns false + fills last_error() on failure.
     bool login_with_token(const std::string& user_id, const std::string& auth_token);
 
+    // Signs in with e-mail + password against the current account's app_id/app_secret and, on success,
+    // stores the e-mail, user id, token and country. The password is not kept anywhere. Same contract as
+    // login_with_token: false + last_error() on failure.
+    bool login_with_password(const std::string& email, const std::string& password);
+
     // Writes config::save(cfg_) to config::config_path(). Returns false +
     // fills last_error() on a filesystem error.
     bool save();

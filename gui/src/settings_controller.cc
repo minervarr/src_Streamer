@@ -65,6 +65,16 @@ bool SettingsController::login_with_token(const std::string& user_id, const std:
     return true;
 }
 
+bool SettingsController::login_with_password(const std::string& email, const std::string& password) {
+    last_error_.clear();
+    config::Account staged = current_account();      // only committed when the whole sign-in worked
+    auto res = qobuz::login_with_password(staged, email, password);
+    if (!res.ok()) { last_error_ = res.error().message; ++revision_; return false; }
+    current_account() = staged;
+    cfg_dirty();
+    return true;
+}
+
 bool SettingsController::save() {
     last_error_.clear();
     try {

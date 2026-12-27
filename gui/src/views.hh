@@ -74,6 +74,7 @@ enum SettingsAction : int {
     ActAddAccount,
     ActRemoveAccount,
     ActLoginWithToken,
+    ActLoginWithPassword,
     ActExportAccounts,
     ActImportAccounts,
     ActBrowseDownloadDir,
@@ -93,7 +94,9 @@ enum SettingsAction : int {
 // Index into the settings screen's per-frame TextFieldState array.
 enum SettingsField : int {
     FieldDownloadDir = 0, FieldCountry, FieldEmail, FieldAppId, FieldAppSecret,
-    FieldUserId, FieldAuthToken, FieldCount
+    FieldUserId, FieldAuthToken,
+    FieldPassword,             // transient: typed to sign in, never stored, shown masked
+    FieldCount
 };
 
 struct Hit { Rect rect; int action; };

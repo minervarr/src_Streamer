@@ -458,14 +458,30 @@ namespace {
 
 // Label + text field sharing one row, same proportions as
 // widgets::drawDropdownField's label/value split.
+// One '*' per code point, with the cursor and selection moved to the matching place. Drawing only: the real
+// state, which input edits, keeps the true text.
+widgets::TextFieldState masked(const widgets::TextFieldState& f) {
+    auto points = [&](size_t byte) {
+        size_t n = 0;
+        for (size_t i = 0; i < byte && i < f.text.size(); ++i)
+            if ((static_cast<unsigned char>(f.text[i]) & 0xC0) != 0x80) ++n;
+        return n;
+    };
+    widgets::TextFieldState m = f;
+    m.text.assign(points(f.text.size()), '*');
+    m.cursorByte = points(f.cursorByte);
+    m.selectionAnchor = points(f.selectionAnchor);
+    return m;
+}
+
 void labeledField(Canvas& c, const Rect& row, std::string_view label,
                   const widgets::TextFieldState& field, bool focused,
-                  std::vector<Hit>& hits, int action) {
+                  std::vector<Hit>& hits, int action, bool secret = false) {
     float fieldW = row.w * 0.68f;
     Rect labelZone = {row.x, row.y, row.w - fieldW - row.h * 0.3f, row.h};
     Rect fieldRect = {row.x + row.w - fieldW, row.y, fieldW, row.h};
     textOf(c).text(label, labelZone.x, labelZone.y + row.h * 0.3f, row.h * 0.4f, theme::kDim);
-    widgets::drawTextField(c, fieldRect, field, focused, "", theme::kTextField);
+    widgets::drawTextField(c, fieldRect, secret ? masked(field) : field, focused, "", theme::kTextField);
     hits.push_back({fieldRect, action});
 }
 
@@ -544,10 +560,19 @@ float draw_settings(Canvas& c, const Rect& area, const settings::SettingsControl
         labeledField(c, row, "Auth Token", fields[FieldAuthToken], focusedField == FieldAuthToken, hits, ActFieldFocusBase + FieldAuthToken);
         row.y += rowH * 1.3f;
 
-        Rect loginRect = {row.x, row.y, leftCol.w * 0.5f, rowH};
-        theme::button(c, loginRect.x, loginRect.y, loginRect.w, loginRect.h, "Login with Token",
-                     theme::ButtonKind::Primary, btnState(hoveredAction, pointerDown, ActLoginWithToken),
+        labeledField(c, row, "Password", fields[FieldPassword], focusedField == FieldPassword, hits,
+                     ActFieldFocusBase + FieldPassword, /*secret=*/true);
+        row.y += rowH * 1.3f;
+
+        Rect pwRect = {row.x, row.y, leftCol.w * 0.48f, rowH};
+        Rect loginRect = {row.x + leftCol.w * 0.52f, row.y, leftCol.w * 0.48f, rowH};
+        theme::button(c, pwRect.x, pwRect.y, pwRect.w, pwRect.h, "Login with e-mail",
+                     theme::ButtonKind::Primary, btnState(hoveredAction, pointerDown, ActLoginWithPassword),
                      rowH * 0.2f);
+        theme::button(c, loginRect.x, loginRect.y, loginRect.w, loginRect.h, "Login with Token",
+                     theme::ButtonKind::Secondary, btnState(hoveredAction, pointerDown, ActLoginWithToken),
+                     rowH * 0.2f);
+        hits.push_back({pwRect, ActLoginWithPassword});
         hits.push_back({loginRect, ActLoginWithToken});
         row.y += rowH * 1.3f;
 
