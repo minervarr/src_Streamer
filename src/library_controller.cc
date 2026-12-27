@@ -88,6 +88,13 @@ void LibraryController::set_root(std::string root) {
     ++revision_;
 }
 
+void LibraryController::set_albums(std::vector<library::AlbumEntry> albums) {
+    albums_ = std::move(albums);
+    catalog_lost_ = false;
+    selected_ids_.clear();
+    ++revision_;
+}
+
 void LibraryController::reload(uint32_t limit) {
     albums_.clear();
     catalog_lost_ = false;

@@ -38,6 +38,9 @@ public:
 
     const std::vector<library::AlbumEntry>& albums() const { return albums_; }
 
+    // Replaces the rows without touching disk (tests and screenshots).
+    void set_albums(std::vector<library::AlbumEntry> albums);
+
     // True when the tree holds album directories but the catalog is empty —
     // i.e. library.db was lost and `streamer library scan` would rebuild it.
     // Worth saying out loud, since it looks identical to an empty library.
