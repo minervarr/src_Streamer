@@ -5,7 +5,7 @@
 #include <filesystem>
 #include <fstream>
 
-#include <nlohmann/json.hpp>
+#include <arc/json.hh>
 #include <arc/http.hh>
 #include <api/service.hh>
 #include <api/requests.hh>
@@ -65,19 +65,19 @@ void save_album_extras(const kb::QobuzApiService &svc,
         return;
     }
 
-    auto j = nlohmann::json::parse(raw.value(), nullptr, false);
+    auto j = arc::json::Value::parse(raw.value(), false);
     if (j.is_discarded()) return;
 
     // Album description
-    if (j.contains("description") && j["description"].is_string()) {
-        std::string desc = j["description"].get<std::string>();
+    if (const auto *d = j.find("description"); d && d->is_string()) {
+        std::string desc = d->get<std::string>();
         if (!desc.empty())
             save_text(desc, album_dir / "album_description.txt");
     }
 
     // PDF booklet (goodies array)
-    if (j.contains("goodies") && j["goodies"].is_array()) {
-        for (auto &g : j["goodies"]) {
+    if (const auto *goodies = j.find("goodies"); goodies && goodies->is_array()) {
+        for (const auto &g : *goodies) {
             std::string url_val = g.value("original_url", g.value("url", std::string{}));
             bool is_pdf = (g.value("file_format_id", 0) == 21)
                        || (!url_val.empty() && url_val.rfind(".pdf") == url_val.size() - 4);
@@ -107,23 +107,23 @@ void save_artist_extras(const kb::QobuzApiService &svc,
         return;
     }
 
-    auto j = nlohmann::json::parse(raw.value(), nullptr, false);
+    auto j = arc::json::Value::parse(raw.value(), false);
     if (j.is_discarded()) return;
 
     // Artist bio
-    if (j.contains("biography") && j["biography"].is_object()) {
-        auto &bio = j["biography"];
+    if (const auto *bio_p = j.find("biography"); bio_p && bio_p->is_object()) {
+        const auto &bio = *bio_p;
         std::string text = bio.value("text", bio.value("summary", std::string{}));
         if (!text.empty())
             save_text(text, artist_dir / "artist_bio.txt");
     }
 
     // Artist image: try image.mega → extralarge → large → medium
-    if (j.contains("image") && j["image"].is_object()) {
-        auto &img = j["image"];
+    if (const auto *img_p = j.find("image"); img_p && img_p->is_object()) {
+        const auto &img = *img_p;
         for (const char *key : {"mega", "extralarge", "large", "medium"}) {
-            if (img.contains(key) && img[key].is_string()) {
-                std::string url_val = img[key].get<std::string>();
+            if (const auto *u = img.find(key); u && u->is_string()) {
+                std::string url_val = u->get<std::string>();
                 if (!url_val.empty()) {
                     download_file(svc.cdn_client(), url_val,
                                   artist_dir / "artist.jpg", "artist image");

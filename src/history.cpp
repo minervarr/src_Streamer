@@ -8,7 +8,7 @@
 #include <stdexcept>
 
 #include <sqlite3.h>
-#include <nlohmann/json.hpp>
+#include <arc/json.hh>
 
 namespace fs = std::filesystem;
 
@@ -159,10 +159,10 @@ std::string export_json() {
         "FROM downloads ORDER BY timestamp ASC",
         -1, &st, nullptr);
 
-    nlohmann::json records = nlohmann::json::array();
+    arc::json::Value records = arc::json::Value::array();
     while (sqlite3_step(st) == SQLITE_ROW) {
         Record r = row_to_record(st);
-        nlohmann::json obj;
+        arc::json::Value obj;
         obj["timestamp"]   = r.timestamp;
         obj["qobuz_id"]    = r.qobuz_id;
         obj["type"]        = r.item_type;
@@ -184,7 +184,7 @@ std::string export_json() {
     char buf[32];
     std::strftime(buf, sizeof(buf), "%Y-%m-%dT%H:%M:%SZ", std::gmtime(&now));
 
-    nlohmann::json root;
+    arc::json::Value root;
     root["version"]     = 1;
     root["exported_at"] = std::string(buf);
     root["records"]     = std::move(records);
@@ -192,13 +192,15 @@ std::string export_json() {
 }
 
 uint32_t import_json(const std::string &json) {
-    auto root = nlohmann::json::parse(json);
-    auto &records = root["records"];
+    auto root = arc::json::Value::parse(json);
+    const arc::json::Value *records_p = root.find("records");
+    if (!records_p || !records_p->is_array()) return 0;
+    const auto &records = *records_p;
 
     Db db(db_path());
     uint32_t imported = 0;
 
-    for (auto &obj : records) {
+    for (const auto &obj : records) {
         int64_t ts       = obj.value("timestamp", int64_t{0});
         std::string qid  = obj.value("qobuz_id", std::string{});
 
