@@ -29,7 +29,7 @@ namespace config { struct Account; }
 namespace search {
 
 enum class SortColumn {
-    None, Title, Artist, Label, Date, Duration, Genre, HiRes, Explicit, Type, Country
+    None, Title, Artist, Label, Date, Duration, Genre, HiRes, Explicit, Type, Country, Album, Year
 };
 
 enum class SortDirection { None, Ascending, Descending };

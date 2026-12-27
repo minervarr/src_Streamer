@@ -388,6 +388,8 @@ int CmpAt(SortColumn col, const query_dsl::SearchResult& a, const query_dsl::Sea
         case SortColumn::Explicit: return CmpLess(a.explicit_, b.explicit_);
         case SortColumn::Type:     return CmpLess(a.type, b.type);
         case SortColumn::Country:  return CmpAsciiLower(a.country, b.country);
+        case SortColumn::Album:    return CmpAsciiLower(a.album, b.album);
+        case SortColumn::Year:     return CmpLess(a.year, b.year);
         default: return 0;
     }
 }
