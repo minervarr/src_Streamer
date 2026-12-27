@@ -85,8 +85,10 @@ int run_selftest() {
     // "í", so an unaccented "luisa sonza" must still find "Luísa Sonza".
     check(Match(Parse("Luisa Sonza"), luisa), "unaccented 'Luisa Sonza' matches accented 'Luísa Sonza'");
     check(Match(Parse("luisa"), luisa), "unaccented lowercase 'luisa' matches 'Luísa'");
-    check(Match(Parse("artist:=Luisa Sonza"), luisa) == false,
-         "artist:=Luisa Sonza (exact, unquoted) still splits into two terms — quoting note applies regardless of accents");
+    check(Match(Parse("artist:=Luisa Sonza"), luisa),
+         "artist:=Luisa Sonza (exact, unquoted) is one value: names with spaces need no quotes");
+    check(Match(Parse("luisa sonza m\xC3\xA1s de 3 min"), luisa) && !Match(Parse("luisa sonza m\xC3\xA1s de 4 min"), luisa),
+         "'m\xC3\xA1s de 3 min' reads as a duration, not as words");
     check(Match(Parse("artist:=\"Luisa Sonza\""), luisa), "artist:=\"Luisa Sonza\" (exact, quoted, unaccented) matches accented 'Luísa Sonza'");
 
     // Quoted filter value, accent preserved.

@@ -1,4 +1,5 @@
 #include "search.hh"
+#include "duration.hh"
 #include "i18n.hh"
 
 #include <algorithm>
@@ -15,67 +16,14 @@ namespace search {
 // ── Duration helpers ──────────────────────────────────────────────────────────
 
 std::optional<std::string> parse_duration(const std::string &raw, int &out_secs) {
-    std::string s = raw;
-    out_secs = 0;
-
-    if (s.find(':') != std::string::npos) {
-        std::vector<std::string> parts;
-        std::istringstream ss(s);
-        std::string tok;
-        while (std::getline(ss, tok, ':')) parts.push_back(tok);
-        try {
-            if (parts.size() == 2) {
-                out_secs = std::stoi(parts[0]) * 60 + std::stoi(parts[1]);
-            } else if (parts.size() == 3) {
-                out_secs = std::stoi(parts[0]) * 3600
-                         + std::stoi(parts[1]) * 60
-                         + std::stoi(parts[2]);
-            } else {
-                return "invalid duration: " + raw;
-            }
-            return std::nullopt;
-        } catch (...) {
-            return "invalid duration: " + raw;
-        }
-    }
-
-    int total = 0;
-    std::string num_buf;
-    bool has_unit = false;
-    for (char ch : s) {
-        if (std::isdigit((unsigned char)ch)) {
-            num_buf += ch;
-        } else {
-            if (num_buf.empty()) return "invalid duration: " + raw;
-            int n;
-            try { n = std::stoi(num_buf); } catch (...) { return "invalid duration: " + raw; }
-            num_buf.clear();
-            switch (std::tolower((unsigned char)ch)) {
-                case 'h': total += n * 3600; has_unit = true; break;
-                case 'm': total += n * 60;   has_unit = true; break;
-                case 's': total += n;        has_unit = true; break;
-                default:  return std::string("unknown unit '") + ch + "' in: " + raw;
-            }
-        }
-    }
-    if (!num_buf.empty()) {
-        try {
-            int n = std::stoi(num_buf);
-            if (has_unit) return "trailing number without unit: " + raw;
-            total += n;
-        } catch (...) { return "invalid duration: " + raw; }
-    }
-    out_secs = total;
+    duration::Parsed p;
+    std::string err;
+    if (!duration::parse(raw, p, &err)) { out_secs = 0; return err; }
+    out_secs = p.secs;
     return std::nullopt;
 }
 
-std::string fmt_duration(int secs) {
-    int h = secs / 3600, m = (secs % 3600) / 60, s = secs % 60;
-    char buf[32];
-    if (h > 0) std::snprintf(buf, sizeof(buf), "%d:%02d:%02d", h, m, s);
-    else        std::snprintf(buf, sizeof(buf), "%d:%02d", m, s);
-    return buf;
-}
+std::string fmt_duration(int secs) { return duration::format(secs); }
 
 // ── Type normalization ────────────────────────────────────────────────────────
 

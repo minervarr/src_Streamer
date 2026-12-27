@@ -188,7 +188,6 @@ set(_gui_sources
     src/fonts.cc
     src/library_controller.cc
     src/library_view.cc
-    src/query_dsl.cc
     src/search_controller.cc
     src/settings_controller.cc
     src/views.cc

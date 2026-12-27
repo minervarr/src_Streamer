@@ -6,6 +6,7 @@
 #include "text_util.hh"  // truncateToWidth
 #include "ui_orientation.hh"  // app_shell: the ONE portrait/landscape rule
 
+#include <query_dsl.hh>  // Describe: the "understood as" line
 #include <search.hh>  // search::fmt_duration
 
 #include <algorithm>
@@ -164,7 +165,7 @@ void draw_search(Canvas& c, const Rect& area, const search::SearchController& ct
     Rect submitRect = {cheatRect.x + cheatRect.w + pad, y, submitBtnW, fieldH};
 
     widgets::drawTextField(c, fieldRect, queryField, queryFocused,
-                           "Search... (try: artist:\"name\" year:2020-2024)",
+                           "Search: miles davis, daft punk m\xC3\xA1s de 3 min, luisa sonza desde 2020...",
                            theme::kTextField);
     hits.push_back({fieldRect, ActQueryFieldClick});
     theme::button(c, cheatRect.x, cheatRect.y, cheatRect.w, cheatRect.h, "?",
@@ -199,18 +200,31 @@ void draw_search(Canvas& c, const Rect& area, const search::SearchController& ct
         y += countryRow.h + pad;
     }
 
+    // ── How the query was understood ─────────────────────────────────────────
+    // Shown only when it says more than the plain words, so a wrong reading ("3 min" taken as a duration) is
+    // visible before the search is sent.
+    {
+        const std::string understood = query_dsl::Describe(query_dsl::Parse(queryField.text));
+        const bool plain = understood.find(" \xC2\xB7 ") == std::string::npos && understood.rfind("\"", 0) == 0;
+        if (!understood.empty() && !plain) {
+            textOf(c).text("Understood as: " + understood, area.x, y, rowH * 0.34f, theme::kDim);
+            y += rowH * 0.6f;
+        }
+    }
+
     // ── Cheatsheet panel (expandable, per the "?" toggle) ───────────────────
     if (ctl.cheatsheet_open()) {
-        float panelH = rowH * 4.4f;
+        float panelH = rowH * 5.2f;
         Rect panel = {area.x, y, area.w, panelH};
         c.rect(panel.x, panel.y, panel.w, panel.h, theme::kPanel, area.h * 0.01f);
         float ls = rowH * 0.34f, lx = panel.x + area.w * 0.015f, ly = panel.y + rowH * 0.15f;
         const char* lines[] = {
-            "Fields: artist, title, album, genre, label, country, type, year, duration, hires, explicit",
-            "Operators:  field:value (contains)   field:=value (exact)   field:>N  field:<N  field:>=N  field:<=N (numeric)   field:N-M (range)",
-            "Boolean:  space = AND   or / \"or\" = OR   not / \"!\" = NOT   ( ) for grouping",
-            "Examples:  artist:\"Luísa Sonza\" year:2020-2024   duration:>3m hires:true   not explicit:true",
-            "Multi-word values need quotes:  artist:=\"Poppy Ajudha\" (exact)   NOT artist:=Poppy Ajudha (splits into two terms)",
+            "Just type: names, accents and punctuation are fine, no quotes needed:  miles davis   luisa sonza   Jay-Z   AC/DC",
+            "Duration:  3 min  (about)   more than 3 minutes   less than 90 seconds   between 3 and 5 min   1h30m   3:30   (m\xC3\xA1s de / menos de / entre)",
+            "Year:  since 2010   until 2015   before 2000   after 1990   between 2019 and 2021   (desde / hasta / antes de / despu\xC3\xA9s de)",
+            "Flags:  hires   explicit   -explicit (or not explicit)   or  = either one   ( ) groups",
+            "Exact fields:  artist:Miles Davis   album:Kind of Blue   year:2000-2010   type:album   country:NZ   artist:=Miles Davis (exact)",
+            "Quote a phrase to take it literally:  \"kind of blue\"",
         };
         for (const char* line : lines) {
             textOf(c).text(line, lx, ly, ls, theme::kText);

@@ -19,7 +19,7 @@ namespace search {
 template <class T>
 T value_or_empty(const std::optional<T> &o) { return o ? *o : T{}; }
 
-// Parse "10m", "1h30m", "1:30:00", "90" → seconds. Returns error string on failure.
+// Parse a human duration ("3 min", "1h30m", "1:30:00", "90") into seconds, see duration.hh. Returns an error string on failure.
 std::optional<std::string> parse_duration(const std::string &s, int &out_secs);
 
 std::string fmt_duration(int secs);

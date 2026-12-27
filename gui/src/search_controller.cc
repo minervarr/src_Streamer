@@ -143,8 +143,16 @@ bool SearchController::search(const std::string& query_text, const std::string& 
     }
 
     query_dsl::QueryNode ast = query_dsl::Parse(query_text);
-    std::string base_term = query_dsl::ExtractBaseTerm(ast);
-    if (base_term.empty()) base_term = query_text; // no filters — search the raw text
+    // One remote search per top-level OR branch ("miles or coltrane" asks for both), each carrying every name word,
+    // not just the longest one. A query made only of filters ("más de 3 min") has nothing to ask the server for.
+    const std::vector<std::string> terms = query_dsl::ExtractSearchTerms(ast);
+    if (terms.empty()) {
+        last_error_ = query_text.find_first_not_of(" \t") == std::string::npos
+                          ? "Type an artist, album or song to search."
+                          : "Add a name to search for, e.g. an artist, album or song, along with the duration or year.";
+        ++revision_;
+        return false;
+    }
 
     std::string k = NormalizeKind(kind);
     if (k == "smart") {
@@ -178,7 +186,7 @@ bool SearchController::search(const std::string& query_text, const std::string& 
     // with the country that served it. That tag is what makes the results
     // table's Country column (dead until now — nothing ever filled it in) and
     // `country:` filtering mean something.
-    auto run_one_account = [&](kb::QobuzApiService& svc, const std::string& country) {
+    auto run_one_account = [&](kb::QobuzApiService& svc, const std::string& country, const std::string& base_term) {
         bool ok = false;
         auto take = [&](auto& res, auto&& conv) {
             if (!res.ok()) { combined_error += res.error().message + " "; return; }
@@ -220,7 +228,10 @@ bool SearchController::search(const std::string& query_text, const std::string& 
         }
 
         const std::string country = pool_->config().accounts[idx].country;
-        if (run_one_account(*svc.value(), country)) {
+        bool ok_here = false;
+        for (const std::string& term : terms)
+            if (run_one_account(*svc.value(), country, term)) ok_here = true;
+        if (ok_here) {
             any_ok = true;
             pool_->record_ok(idx);
         } else {
@@ -234,7 +245,7 @@ bool SearchController::search(const std::string& query_text, const std::string& 
 
     if (!any_ok) { last_error_ = combined_error; ++revision_; return false; }
 
-    if (fan_out) MergeByIdAcrossCountries(results_);
+    if (fan_out || terms.size() > 1) MergeByIdAcrossCountries(results_);
 
     // Client-side DSL filtering + relevance ranking (query_dsl::Match/Score),
     // same as the Win32 GUI's QueryParser-driven filtering.

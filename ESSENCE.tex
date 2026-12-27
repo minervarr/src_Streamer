@@ -39,5 +39,6 @@ Add as a submodule \code{src\_Streamer}, init its submodules (recursive), give t
 \item Known: \code{assets/fonts} keeps its folder name because the repository is \code{assets-fonts} (a data repository, not a library; the GUI hard-codes the path).
 \item 2026-12-26: \code{src\_VkCanvasLbLaw} bundled as \code{third\_party/src\_VkCanvasLbLaw} (nests \code{src\_VulkanFontEngine}); window glue left the library, so the GUI takes it from \code{STREAMER\_GLUE\_<PLATFORM>\_DIR} (same pattern as InteractiveMap's \code{IM\_GLUE\_LINUX\_DIR}). Undo: revert the submodule and the three cache variables.
 \item 2026-12-27: \code{third\_party/taglib} removed; FLAC/MP3 tagging is \code{arc\_tag} in \code{src\_ArchiveEngine}.
+\item 2026-12-27: the search box language (\code{src/query\_dsl.*}) moved from \code{gui/src} to \code{src/} and was rewritten; durations are read by \code{src/duration.*}, shared with the CLI. Reason: GUI, CLI and tests need the same reading, and neither depends on the window system. See \code{doc\_Streamer/SMART\_SEARCH.tex}.
 \end{itemize}
 \end{document}
