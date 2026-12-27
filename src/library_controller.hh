@@ -90,6 +90,9 @@ public:
     SortBy sort_column() const { return sort_; }
     bool sort_ascending() const { return asc_; }
     std::vector<int> visible() const;
+    // The per-album actions menu (open, play, copy path, re-download, remove) opened from the toolbar.
+    bool menu_open() const { return menu_open_; }
+    void toggle_menu() { menu_open_ = !menu_open_; ++revision_; }
 
     // Monotonic counter bumped on any state change, so the view can drive
     // animations and cache invalidation without duplicating state.
@@ -103,6 +106,7 @@ private:
     bool status_is_error_ = false;
     bool catalog_lost_ = false;
     bool delete_pending_ = false;
+    bool menu_open_ = false;
     std::string filter_;
     SortBy sort_ = SortBy::Added;
     bool asc_ = true;

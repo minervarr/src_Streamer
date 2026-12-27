@@ -78,6 +78,7 @@ namespace ui {
   X(Retry, "Retry", "Reintentar") \
   X(NothingDownloading, "Nothing is downloading", "No hay descargas en curso") \
   X(FilterLibrary, "Filter your library\xE2\x80\xA6", "Filtra tu biblioteca\xE2\x80\xA6") \
+  X(Actions, "Actions", "Acciones") \
   X(OpenFolder, "Open folder", "Abrir carpeta") \
   X(PlayInDefaultApp, "Play in default app", "Reproducir en la app predeterminada") \
   X(CopyPath, "Copy path", "Copiar ruta") \
