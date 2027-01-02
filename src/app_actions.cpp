@@ -97,7 +97,8 @@ bool AppActions::act(ui::Action action, int arg, const std::string& text) {
         const SelectionSummary sum = search_.selection_summary(st.quality);
         for (size_t i = 0; i < search_.selected_items().size(); ++i) {
             const SelectedItem& it = search_.selected_items()[i];
-            items.push_back({it.id, it.title, it.type, i < sum.lines.size() ? sum.lines[i].est_bytes : 0});
+            const uint64_t est = i < sum.lines.size() ? sum.lines[i].est_bytes : 0;
+            items.push_back({it.id, it.title, it.type, est, it.artist, it.tracks});
         }
         QueueContext qc;
         qc.pool = &pool_;
@@ -176,7 +177,7 @@ bool AppActions::act(ui::Action action, int arg, const std::string& text) {
         qc.quality = st.quality;
         qc.download_dir = st.download_dir.string();
         qc.concurrency = std::max(1, static_cast<int>(st.concurrency));
-        queue_.enqueue(qc, {{a.id, a.title, "album", 0}});
+        queue_.enqueue(qc, {{a.id, a.title, "album", 0, a.artist_name, a.tracks_count.value_or(0)}});
         return true;
     }
     case Action::LibraryRemove:

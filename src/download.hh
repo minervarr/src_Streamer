@@ -18,6 +18,12 @@ struct Progress {
     std::string label;            // already human-readable; safe to draw as-is
     int      done_tracks  = 0;    // finished tracks of `total_tracks`
     int      total_tracks = 0;
+    // For a multi-track release: the track currently being transferred (1-based
+    // position among the tracks of this job) and its title. `done_tracks` above
+    // counts fully finished tracks; these two describe the row the user sees as
+    // "Track 3 of 12 -- So What" instead of an anonymous percentage.
+    int         current_track = 0;
+    std::string current_track_title;
     uint64_t bytes        = 0;
     uint64_t total_bytes  = 0;    // 0 when unknown; estimated while an album runs
     double   speed_bps    = 0.0;

@@ -11,7 +11,6 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
-#include <fstream>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -103,6 +102,15 @@ static std::string format_eta(double seconds) {
 
 namespace {
 
+// Human-readable metadata for one track of a multi-track job, keyed by its
+// Qobuz id. Built before the transfer starts (the release manifest already has
+// the titles) so progress can say "Track 3 of 12 -- So What" instead of only a
+// percentage.
+struct TrackProgressInfo {
+    int number = 0;          // 1-based position within the job
+    std::string title;
+};
+
 // Shared by both progress callbacks. Speed is an EWMA over a few seconds
 // rather than a cumulative average, so the number reflects what the transfer
 // is doing now instead of what it averaged since it started.
@@ -111,6 +119,9 @@ struct ProgressMeter {
     std::unordered_map<int, std::pair<uint64_t, uint64_t>> per_track;  // id -> {done,total}
     std::unordered_set<int> finished;
     int track_count = 0;
+    std::unordered_map<int, TrackProgressInfo> track_info;
+    int current_track = 0;
+    std::string current_track_title;
 
     Clock::time_point started = Clock::now();
     Clock::time_point last_sample = Clock::now();
@@ -118,6 +129,26 @@ struct ProgressMeter {
     uint64_t last_bytes = 0;
     double speed = 0.0;      // bytes/sec, smoothed
     bool done_printed = false;
+
+    // With concurrent track workers several tracks are in flight at once.
+    // Show the lowest-numbered unfinished track that has already reported, so
+    // the label advances in album order instead of flickering with every chunk.
+    void refresh_current_track_locked() {
+        int best_number = 0;
+        const TrackProgressInfo* best = nullptr;
+        for (const auto& [id, info] : track_info) {
+            if (per_track.find(id) == per_track.end()) continue;
+            if (finished.find(id) != finished.end()) continue;
+            if (!best || info.number < best_number) {
+                best = &info;
+                best_number = info.number;
+            }
+        }
+        if (best) {
+            current_track = best->number;
+            current_track_title = best->title;
+        }
+    }
 
     uint64_t downloaded_locked() const {
         uint64_t sum = 0;
@@ -208,9 +239,11 @@ static void report_error(const std::string& what, const std::string& message) {
 }
 
 // Single track: percentage plus live speed, so a stalled transfer is visible.
-static kb::TrackProgressFn single_track_progress(std::string label) {
+static kb::TrackProgressFn single_track_progress(std::string label, std::string title) {
     auto m = std::make_shared<ProgressMeter>();
     m->track_count = 1;
+    m->current_track = 1;
+    m->current_track_title = title.empty() ? label : title;
     return [m, label](int track_id, uint64_t dl, uint64_t tot) {
         std::lock_guard<std::mutex> lk(m->mtx);
         m->per_track[track_id] = {dl, tot};
@@ -223,6 +256,8 @@ static kb::TrackProgressFn single_track_progress(std::string label) {
             p.label        = label;
             p.done_tracks  = complete ? 1 : 0;
             p.total_tracks = 1;
+            p.current_track = m->current_track;
+            p.current_track_title = m->current_track_title;
             p.bytes        = dl;
             p.total_bytes  = tot;
             // The live EWMA at the finish line is measuring the last few KB
@@ -255,13 +290,16 @@ static kb::TrackProgressFn single_track_progress(std::string label) {
 }
 
 // Album: aggregate bytes across every concurrent track, with speed and ETA.
-static kb::TrackProgressFn album_progress(int total_tracks, std::string label) {
+static kb::TrackProgressFn album_progress(int total_tracks, std::string label,
+                                          std::unordered_map<int, TrackProgressInfo> track_info) {
     auto m = std::make_shared<ProgressMeter>();
     m->track_count = total_tracks;
+    m->track_info = std::move(track_info);
     return [m, label](int track_id, uint64_t dl, uint64_t tot) {
         std::lock_guard<std::mutex> lk(m->mtx);
         m->per_track[track_id] = {dl, tot};
         if (tot > 0 && dl >= tot) m->finished.insert(track_id);
+        m->refresh_current_track_locked();
 
         uint64_t done_bytes = m->downloaded_locked();
         m->sample_speed_locked(done_bytes);
@@ -277,6 +315,8 @@ static kb::TrackProgressFn album_progress(int total_tracks, std::string label) {
             p.label        = label;
             p.done_tracks  = n;
             p.total_tracks = m->track_count;
+            p.current_track = m->current_track;
+            p.current_track_title = m->current_track_title;
             p.bytes        = done_bytes;
             p.total_bytes  = est;
             p.speed_bps    = complete ? m->average_speed_locked(done_bytes) : m->speed;
@@ -748,10 +788,30 @@ static bool download_release(kb::QobuzApiService &svc,
     for (auto &p : plans) if (p.download_needed) to_download.push_back(&p);
 
     std::string album_label = album.title.value_or("Album " + album_id);
+    // Build track metadata before the transfers start. Progress can then name
+    // the track inside an album/EP and use the real track title for a single.
+    std::unordered_map<int, TrackProgressInfo> track_progress_info;
+    for (size_t i = 0; i < to_download.size(); ++i) {
+        TrackProgressInfo info;
+        info.number = static_cast<int>(i) + 1;
+        info.title = to_download[i]->typed.title.value_or("");
+        track_progress_info[to_download[i]->id] = std::move(info);
+    }
+    std::string single_label = album_label;
+    if (only_track || track_ids.size() == 1) {
+        const int wanted = only_track ? *only_track : (plans.empty() ? 0 : plans.front().id);
+        for (const auto& p : plans) {
+            if (p.id == wanted && p.typed.title && !p.typed.title->empty()) {
+                single_label = *p.typed.title;
+                break;
+            }
+        }
+    }
     kb::TrackProgressFn progress_cb =
         (only_track || track_ids.size() == 1)
-            ? single_track_progress(album_label)
-            : album_progress((int)std::max<size_t>(to_download.size(), 1), album_label);
+            ? single_track_progress(single_label, single_label)
+            : album_progress((int)std::max<size_t>(to_download.size(), 1), album_label,
+                             std::move(track_progress_info));
 
     std::atomic<size_t> next_idx{0};
     std::atomic<int> failed{0};

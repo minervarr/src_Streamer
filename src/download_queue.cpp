@@ -5,17 +5,47 @@
 #include <mutex>
 #include <thread>
 
-#include "service_factory.hh"
 
 namespace presenter {
 
+namespace {
+
+double job_progress_fraction(const dl::Progress& p) {
+    if (p.total_bytes > 0)
+        return std::clamp(static_cast<double>(p.bytes) / static_cast<double>(p.total_bytes), 0.0, 1.0);
+    if (p.total_tracks > 0)
+        return std::clamp(static_cast<double>(p.done_tracks) / static_cast<double>(p.total_tracks), 0.0, 1.0);
+    return 0.0;
+}
+
+} // namespace
+
+double QueueSnapshot::running_fraction() const {
+    return running > 0 ? job_progress_fraction(progress) : 0.0;
+}
+
 double QueueSnapshot::fraction() const {
-    const int total = static_cast<int>(jobs.size());
-    if (total == 0) return 0.0;
-    double sum = done + failed;
-    if (running > 0 && progress.total_bytes > 0)
-        sum += std::min(1.0, static_cast<double>(progress.bytes) / static_cast<double>(progress.total_bytes));
-    return std::min(1.0, sum / total);
+    if (jobs.empty()) return 0.0;
+    double weighted = 0.0, weight_total = 0.0;
+    for (const Job& j : jobs) {
+        double weight = static_cast<double>(j.tracks_total > 0 ? j.tracks_total : j.item.tracks);
+        if (weight <= 0.0) weight = 1.0;
+        double f = 0.0;
+        switch (j.status) {
+        case JobStatus::Done: f = 1.0; break;
+        case JobStatus::Failed:
+            // Partial tracks of a failed job were still downloaded; count them
+            // honestly instead of treating the failure as completion.
+            if (j.tracks_total > 0)
+                f = std::clamp(static_cast<double>(j.tracks_done) / static_cast<double>(j.tracks_total), 0.0, 1.0);
+            break;
+        case JobStatus::Running: f = job_progress_fraction(progress); break;
+        case JobStatus::Waiting: f = 0.0; break;
+        }
+        weighted += weight * f;
+        weight_total += weight;
+    }
+    return weight_total > 0.0 ? std::clamp(weighted / weight_total, 0.0, 1.0) : 0.0;
 }
 
 struct DownloadQueue::State {
@@ -47,6 +77,11 @@ struct DownloadQueue::State {
                     if (j.status == JobStatus::Running) j.error = p.error;
             } else {
                 progress = p;
+                for (Job& j : jobs) {
+                    if (j.status != JobStatus::Running) continue;
+                    if (p.done_tracks > j.tracks_done) j.tracks_done = p.done_tracks;
+                    if (p.total_tracks > j.tracks_total) j.tracks_total = p.total_tracks;
+                }
             }
         }
         notify();
@@ -97,6 +132,8 @@ void DownloadQueue::worker(std::shared_ptr<State> st) {
                 break;
             }
             it->status = JobStatus::Running;
+            it->tracks_done = 0;
+            it->tracks_total = it->item.tracks;
             job = *it;
             ctx = st->ctx;
             runner = st->runner;
@@ -147,9 +184,15 @@ void DownloadQueue::worker(std::shared_ptr<State> st) {
             });
             if (it != st->jobs.end()) {
                 it->status = ok ? JobStatus::Done : JobStatus::Failed;
-                if (!ok && it->error.empty()) it->error = error.empty() ? "Failed" : error;
+                if (ok) {
+                    if (it->tracks_total <= 0 && it->item.tracks > 0) it->tracks_total = it->item.tracks;
+                    if (it->tracks_total > 0) it->tracks_done = it->tracks_total;
+                } else if (it->error.empty()) {
+                    it->error = error.empty() ? "Download failed" : error;
+                }
             }
             if (!ok) st->note = error.empty() ? "Failed: " + job.item.title : error;
+            else st->note.clear();
         }
         st->notify();
     }
@@ -194,7 +237,12 @@ void DownloadQueue::retry(const std::string& id) {
     {
         std::lock_guard<std::mutex> lk(st_->m);
         for (Job& j : st_->jobs)
-            if (j.item.id == id && j.status == JobStatus::Failed) { j.status = JobStatus::Waiting; j.error.clear(); }
+            if (j.item.id == id && j.status == JobStatus::Failed) {
+                j.status = JobStatus::Waiting;
+                j.error.clear();
+                j.tracks_done = 0;
+                j.tracks_total = j.item.tracks;
+            }
         const bool any = std::any_of(st_->jobs.begin(), st_->jobs.end(),
                                      [](const Job& j) { return j.status == JobStatus::Waiting; });
         if (any && !st_->active) { st_->active = true; start = true; }
@@ -217,6 +265,14 @@ QueueSnapshot DownloadQueue::snapshot() const {
         case JobStatus::Done:    ++s.done; break;
         case JobStatus::Failed:  ++s.failed; break;
         }
+        const int jt = j.tracks_total > 0 ? j.tracks_total : j.item.tracks;
+        if (jt > 0) {
+            s.tracks_total += jt;
+            if (j.status == JobStatus::Done) s.tracks_done += jt;
+            else if (j.status == JobStatus::Running || j.status == JobStatus::Failed)
+                s.tracks_done += std::clamp(j.tracks_done, 0, jt);
+        }
+        s.est_bytes_total += j.item.est_bytes;
     }
     return s;
 }

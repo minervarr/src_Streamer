@@ -24,6 +24,12 @@ namespace ui {
   X(Clear, "Clear", "Limpiar") \
   X(ClearAll, "Clear all", "Limpiar todo") \
   X(Done, "Done", "Listo") \
+  X(WaitingLabel, "Waiting", "En espera") \
+  X(Overall, "Overall", "Total") \
+  X(NowDownloading, "Now downloading", "Descargando ahora") \
+  X(TrackNofM, "Track %d of %d", "Pista %d de %d") \
+  X(TracksNofM, "%d of %d tracks", "%d de %d pistas") \
+  X(OpenDetails, "Details", "Detalles") \
   X(ShowResultsN, "Show %d results", "Mostrar %d resultados") \
   X(ResultsN, "%d results", "%d resultados") \
   X(TabAll, "All", "Todo") \

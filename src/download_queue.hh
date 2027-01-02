@@ -22,6 +22,8 @@ struct QueueItem {
     std::string title;
     std::string type;          // track | album | artist | playlist
     uint64_t est_bytes = 0;
+    std::string artist;        // for the detailed list and the summary strip
+    int tracks = 0;            // known tracks of this item (1 for a track, 0 when unknown)
 };
 
 enum class JobStatus { Waiting, Running, Done, Failed };
@@ -30,16 +32,25 @@ struct Job {
     QueueItem item;
     JobStatus status = JobStatus::Waiting;
     std::string error;
+    int tracks_done = 0;       // tracks completed within this job (kept after it finishes)
+    int tracks_total = 0;      // known tracks of this job (from item or progress)
 };
 
 struct QueueSnapshot {
     std::vector<Job> jobs;           // in the order they were added; finished ones stay until cleared
     bool active = false;             // a worker is running
     int waiting = 0, running = 0, done = 0, failed = 0;
+    int tracks_done = 0, tracks_total = 0;   // aggregate across the queue, 0 when unknown
+    uint64_t est_bytes_total = 0;            // sum of known estimates across the queue
     dl::Progress progress;           // of the running job
     std::string note;                // last problem worth telling the person ("No account could authenticate")
-    // 0..1 over the whole queue (finished jobs count fully, the running one by its bytes); 0 when empty.
+    // 0..1 over the whole queue, weighted by each job's track count when known
+    // (one job otherwise). Done jobs count 1, failed jobs only for their partial
+    // tracks, the running job by its bytes, waiting jobs 0. A failed queue is
+    // therefore not drawn as 100 % complete.
     double fraction() const;
+    // 0..1 of the running job (bytes when known, otherwise tracks); 0 otherwise.
+    double running_fraction() const;
 };
 
 // What the worker needs to talk to the server.
