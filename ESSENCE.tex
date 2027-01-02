@@ -31,11 +31,11 @@ Streamer is a Qobuz music downloader and library manager, identical on Linux, Wi
 \item A top-level \code{CMakeLists.txt} that \code{add\_subdirectory}'s this repository (target \code{streamer\_core}) and its own \code{gui/}.
 \item Its own interface (the design in \code{doc\_Streamer/UI\_REDESIGN.tex}), built only on the presenters, the search language and the backend.
 \item Its window glue (a copy, per the author's rule: copy and paste is cheaper than a repository), the drawing library as a submodule \code{third\_party/src\_VulkanCanvas}, the fonts as \code{assets/fonts}, entry point, build scripts, packaging.
-\item Android additionally: \code{libcurl} and \code{libarchive} cross-built (recipe in \code{doc\_ArchiveEngine}), the Gradle module, \code{ui\_min\_text\_size.gen.h} copied from a desktop build, \code{cacert.pem}.
+\item Android additionally: \code{libcurl} cross-built (recipe in \code{doc\_ArchiveEngine}), the Gradle module, \code{ui\_min\_text\_size.gen.h} copied from a desktop build, \code{cacert.pem}.
 \end{itemize}
 
 \section*{Libraries}
-Bundled (submodules, folder named like the repository): \code{third\_party/src\_QobuzApi} (Qobuz API client, which bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} (desktop; on Android the platform repository cross-compiles its own); tagging needs no library (\code{arc\_tag}). Fetched at configure time: tomlplusplus, SQLite amalgamation.
+Bundled (submodules, folder named like the repository): \code{third\_party/src\_QobuzApi} (Qobuz API client, which bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} (desktop; on Android the platform repository cross-compiles its own); tagging needs no library (\code{arc\_tag}). Fetched at configure time: SQLite amalgamation only (loading \code{config.toml} uses the in-tree subset reader in \code{src/config.cpp}).
 
 \section*{Preserved library layout}
 New downloads never discard or deduplicate-away what the catalogue already knows; the filesystem is the durable record and the SQLite catalogue is an index rebuildable from it. The complete, consumer-facing specification (identifier rules, every JSON field, SQLite schema 3 and the music-player consumption contract) is \code{doc\_Streamer/LIBRARY\_FORMAT.tex}.
@@ -72,6 +72,7 @@ Add as a submodule \code{src\_Streamer}, init its submodules (recursive), \code{
 \item 2026-12-27: \emph{one interface per platform} (Streamer only). \code{gui/}, \code{third\_party/src\_VulkanCanvas}, \code{assets/} left this repository: the current interface moved unchanged to the three platform repositories, where it is redesigned (UI\_REDESIGN.tex). The three controllers moved to \code{src/} as presenters. Undo: the previous commit of this repository holds the shared GUI.
 \item 2026-12-27: the desktop views are copied, not shared, between \code{src\_linux\_Streamer} and \code{src\_windows\_Streamer} (author's copy-and-paste rule); the Windows one starts as a copy of the Linux one.
 \item 2027-01-02: downloads write the preserved human-readable \code{<COUNTRY>/<Artist>/<Release>} layout with manifests, versioned/deduplicated assets and same-stem lyrics; audio tags are limited to track-level fields to avoid repeating album metadata. \code{library\_store} owns the layout; \code{library.cpp} rebuilds its catalogue offline from manifests.
+\item 2027-01-02: dropped tomlplusplus; \code{config.cpp} parses and writes the fixed config TOML subset itself, with no configure-time fetch for it. The developer CLI's argv parsing and the capture tool's PNG writer are likewise in-tree (no CLI11, no stb\_image\_write).
 \item 2027-01-02 (later): layout schema v2 replaces human-readable Artist/Release/track filenames with deterministic ID tokens (\code{artist<id>}, \code{release<album\_id>}, \code{track<track\_id>}); manifests keep the names. SQLite schema becomes 3 with stored relative directories and no migration from pre-release catalogs; Linux default music directory follows XDG user dirs with a \code{\$HOME/Music} fallback. Specified in \code{doc\_Streamer/LIBRARY\_FORMAT.tex}.
 \end{itemize}
 \end{document}

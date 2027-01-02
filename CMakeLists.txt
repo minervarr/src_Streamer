@@ -175,15 +175,9 @@ endif() # NOT ANDROID
 add_subdirectory(${KOBUZAPI_ROOT} ${CMAKE_BINARY_DIR}/kobuzapi_core)
 
 # ── FetchContent dependencies ────────────────────────────────────────────────
-# (CLI11, which parses argv for the `streamer` command-line binary, is fetched by test_Streamer: the CLI is a
-# developer tool and lives there.)
+# (config.toml is parsed by src/config.cpp's in-tree subset reader; the
+# developer CLI's argv parser is in-tree in test_Streamer/cli/cli.hpp.)
 include(FetchContent)
-
-FetchContent_Declare(tomlplusplus
-    GIT_REPOSITORY https://github.com/marzer/tomlplusplus.git
-    GIT_TAG        v3.4.0
-)
-FetchContent_MakeAvailable(tomlplusplus)
 
 # SQLite3 amalgamation (downloaded at configure time)
 #
@@ -243,7 +237,6 @@ target_include_directories(streamer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(streamer_core PUBLIC
     kobuzapi_core
     sqlite3_lib
-    tomlplusplus::tomlplusplus
 )
 if(WIN32)
     target_link_libraries(streamer_core PUBLIC ws2_32 wldap32 crypt32 normaliz)
