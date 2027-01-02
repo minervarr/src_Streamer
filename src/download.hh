@@ -42,9 +42,11 @@ void set_progress_sink(ProgressSink sink);
 int quality_to_format_id(const std::string &quality);
 std::string format_id_to_quality(int fmt);
 
-// Returns true on full or partial success (at least one file downloaded).
-// country: when non-empty, a subdirectory with that name is created inside
-// output_dir (e.g. "US" → <output_dir>/US/<artist>/…).
+// Returns true when every requested track is available on disk (newly
+// downloaded or already present). Writes the preserved library layout under
+// output_dir: <COUNTRY>/<Artist>/<Release>/ with manifests, versioned artwork,
+// HTML descriptions, booklet, same-stem lyrics and complete metadata; audio
+// tags are limited to track-level fields.
 bool run(kb::QobuzApiService &svc,
          const std::string &target_url,
          const std::string &quality,

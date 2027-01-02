@@ -120,7 +120,11 @@ bool AppActions::act(ui::Action action, int arg, const std::string& text) {
         const auto& albums = library_.albums();
         if (arg < 0 || static_cast<size_t>(arg) >= albums.size()) return false;
         const auto& a = albums[static_cast<size_t>(arg)];
-        std::string dir = library_.root() + "/" + (a.country.empty() ? std::string() : a.country + "/") + a.id;
+        std::string dir;
+        if (!a.dir_path.empty())
+            dir = library_.root() + "/" + a.dir_path;
+        else
+            dir = library_.root() + "/" + (a.country.empty() ? std::string() : a.country + "/") + a.id;
         if (action == Action::LibraryCopyPath) { if (!fx_.copy_text) return false; fx_.copy_text(dir); return true; }
         if (action == Action::LibraryPlay) { if (!fx_.play_file) return false; fx_.play_file(dir); return true; }
         if (!fx_.open_folder) return false;

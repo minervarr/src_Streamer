@@ -9,6 +9,7 @@ Streamer is a Qobuz music downloader and library manager, identical on Linux, Wi
 \item \code{src/}: \code{streamer\_core}, a static library with no \code{main()} and no drawing code.
   \begin{itemize}[nosep]
   \item \emph{Backend}: account pool, config, download, library catalogue, history, search, URL parsing, inspection, backup, i18n, service factory.
+  \item \emph{Preserved library layout}: \code{library\_store} (human-readable folders, manifests, versioned/deduplicated assets, HTML descriptions, same-stem lyrics, root library manifest) and the downloader/catalogue integration.
   \item \emph{Search language}: \code{query\_dsl} and \code{duration}.
   \item \emph{Presenters} (state and actions behind every screen, no pixels, no window, no pointer coordinates): \code{SearchController}, \code{LibraryController}, \code{SettingsController}, and the ones for the selection summary, the download queue and the recent searches, and the interface texts in English and Spanish.
   \end{itemize}
@@ -20,7 +21,7 @@ Streamer is a Qobuz music downloader and library manager, identical on Linux, Wi
 \section*{What is deliberately NOT inside, and why}
 \begin{itemize}[nosep]
 \item Every interface: views, theme, widgets, window glue, fonts, icons. They are per platform and different by design (phone: touch, sheets, bottom navigation; desktop: wide table, side panel, keyboard). They live in \code{src\_linux\_Streamer}, \code{src\_windows\_Streamer} and \code{src\_android\_Streamer}, which embed this repository as a submodule. The drawing library \code{src\_VulkanCanvas} (with \code{src\_VulkanFontEngine}) and the font data \code{assets-fonts} are libraries of the interfaces, not of the engine.
-\item The command-line program \code{streamer} and \code{streamer\_gui\_capture}: developer tools, in \code{test\_Streamer}. Build/run scripts and packaging: the platform repositories (and \code{test\_Streamer/packaging} until the Linux one ships it).
+\item The command-line program \code{streamer} and \code{streamer\_gui\_capture}: developer tools, in \code{test\_Streamer}. Build/run scripts and packaging: the platform repositories (\code{src\_linux\_Streamer/scripts} and \code{packaging}, \code{src\_android\_Streamer/scripts}).
 \item Android project (Gradle, Java activity, manifest, signing, CA bundle): \code{src\_android\_Streamer}.
 \item Tests: \code{test\_Streamer} (\code{query\_dsl\_test}, \code{presenters\_test}, the interface self-tests). Documentation and the sketches' specification: \code{doc\_Streamer} (\code{UI\_REDESIGN.tex}, \code{SMART\_SEARCH.tex}).
 \end{itemize}
@@ -35,6 +36,17 @@ Streamer is a Qobuz music downloader and library manager, identical on Linux, Wi
 
 \section*{Libraries}
 Bundled (submodules, folder named like the repository): \code{third\_party/src\_QobuzApi} (Qobuz API client, which bundles \code{src\_ArchiveEngine}); \code{third\_party/curl} (desktop; on Android the platform repository cross-compiles its own); tagging needs no library (\code{arc\_tag}). Fetched at configure time: tomlplusplus, SQLite amalgamation.
+
+\section*{Preserved library layout}
+New downloads never discard or deduplicate-away what the catalogue already knows; the filesystem is the durable record and the SQLite catalogue is an index rebuildable from it.
+\begin{itemize}[nosep]
+\item Root: \code{streamer-library.json}, alongside the country folders. It records the schema and app version, Qobuz protocol/version and API base, layout and internal structure, security notes (OAuth2 login, token storage outside the library, request signing, AES-CTR/HKDF media encryption, TLS), and the known countries/accounts.
+\item Artist: \code{<root>/<COUNTRY>/<Artist>/artist.json} with complete raw \code{artist/get} metadata, a releases index, and versioned assets \code{vNNN\_artist-photo.<ext>} and \code{vNNN\_artist-bio.html}. Plain-text bios are wrapped in HTML; API HTML is preserved byte-for-byte.
+\item Release: \code{<root>/<COUNTRY>/<Artist>/<Release>/release.json} with complete raw album metadata (without repeating the tracks array; \code{track\_list} keeps paging fields), per-track metadata whose raw Qobuz object excludes the nested duplicate album, assets, lyrics metadata and files. Folder or filename collisions between different Qobuz ids get an id suffix instead of overwriting.
+\item Versioned release assets: \code{vNNN\_release-artwork.<ext>}, \code{vNNN\_release-description.html} and \code{vNNN\_booklet.pdf}. Versions are ascending, content-hash deduplicated, never overwritten, and every old version stays referenced in the manifest.
+\item Tracks: \code{<track> - <title>.<ext>} (or \code{<disc>-<track> - <title>.<ext>} for multi-disc releases). Lyrics share the exact audio basename: \code{<stem>.lrc} (standard timed lyrics) and \code{<stem>.json} (complete raw Qobuz lyrics document, including translations/publishers). Audio tags carry only track-level fields (title, artist, composer, track/disc number, ISRC, copyright, credits, explicit); album-level fields live once in \code{release.json}.
+\item Internal structure: \code{<root>/.streamer/library.db} is the internal SQLite catalogue for fast queries and cover lookup. \code{library::scan()} rebuilds it offline from \code{artist.json}/\code{release.json}; deleting a release removes its files, rows and \code{artist.json} release entry. The old ID-addressed layout remains readable, scannable and deletable.
+\end{itemize}
 
 \section*{How another application embeds it}
 Add as a submodule \code{src\_Streamer}, init its submodules (recursive), \code{add\_subdirectory}, link \code{streamer\_core} and use the presenters. For a binary front end write your own \code{main()} like \code{test\_Streamer/cli/main.cpp}.
@@ -57,5 +69,6 @@ Add as a submodule \code{src\_Streamer}, init its submodules (recursive), \code{
 \item 2026-12-27: the search box language (\code{query\_dsl}, \code{duration}) lives in \code{src/}; see \code{doc\_Streamer/SMART\_SEARCH.tex}.
 \item 2026-12-27: \emph{one interface per platform} (Streamer only). \code{gui/}, \code{third\_party/src\_VulkanCanvas}, \code{assets/} left this repository: the current interface moved unchanged to the three platform repositories, where it is redesigned (UI\_REDESIGN.tex). The three controllers moved to \code{src/} as presenters. Undo: the previous commit of this repository holds the shared GUI.
 \item 2026-12-27: the desktop views are copied, not shared, between \code{src\_linux\_Streamer} and \code{src\_windows\_Streamer} (author's copy-and-paste rule); the Windows one starts as a copy of the Linux one.
+\item 2027-01-02: downloads write the preserved human-readable \code{<COUNTRY>/<Artist>/<Release>} layout with manifests, versioned/deduplicated assets and same-stem lyrics; audio tags are limited to track-level fields to avoid repeating album metadata. \code{library\_store} owns the layout; \code{library.cpp} still supports the old ID-addressed layout and rebuilds its catalogue offline from manifests.
 \end{itemize}
 \end{document}

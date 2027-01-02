@@ -230,10 +230,15 @@ add_library(streamer_core STATIC
     src/settings_controller.cc
     src/inspect.cpp
     src/url.cpp
-    src/extras.cpp
     src/i18n.cpp
     src/service_factory.cpp
+    src/library_store.cc
 )
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/VERSION" STREAMER_VERSION LIMIT_COUNT 1)
+if(NOT STREAMER_VERSION)
+    set(STREAMER_VERSION "0.1.0")
+endif()
+target_compile_definitions(streamer_core PRIVATE STREAMER_VERSION="${STREAMER_VERSION}")
 target_include_directories(streamer_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(streamer_core PUBLIC
     kobuzapi_core

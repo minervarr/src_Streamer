@@ -3,16 +3,14 @@
 // The library catalog: a SQLite database living inside the library root, at
 // <root>/.streamer/library.db.
 //
-// Downloads are ID-addressed on disk — album directories are Qobuz album ids,
-// track files are "{track_id}.{format_id}.{ext}" — so that no filesystem's
-// reserved-character rules can ever mangle a title and paths stay stable when
-// upstream metadata is corrected. That makes this catalog the only place the
-// real, byte-exact names live, plus the release metadata worth querying
-// (dates, labels, genres, durations, bit depth).
-//
-// It travels with the music: put the drive in another machine and its names
-// come with it. Schema version is tracked in PRAGMA user_version so later
-// columns can arrive as ordered migrations.
+// New downloads use the human-readable preserved layout
+// <root>/<COUNTRY>/<Artist>/<Release>/ with release.json/artist.json
+// manifests, versioned assets and same-stem lyrics (see library_store.hh).
+// The catalog remains an internal queryable index (album grid, search
+// "already downloaded" checks, backup/restore); it can be rebuilt offline from
+// the manifests with scan(). Older ID-addressed libraries
+// (<root>/<country>/<album_id>/<track_id>.<format_id>.<ext>) remain readable
+// and supported. Schema version is tracked in PRAGMA user_version.
 
 #include <cstdint>
 #include <functional>
@@ -51,10 +49,13 @@ struct AlbumEntry {
     int         files_on_disk = 0;
 
     // Enough to find the album on disk and to show it: the country tier its
-    // directory sits under (<root>/<country>/<album_id>/), the cover asset's
+    // directory sits under, the release directory relative to the root
+    // (derived from the files, so both old ID-addressed and new
+    // <country>/<artist>/<release> layouts work), the current cover asset's
     // path relative to the root (empty when no cover was ever downloaded),
     // and the summed size of its files.
     std::string country;
+    std::string dir_path;
     std::string cover_path;
     int64_t     bytes_on_disk = 0;
 };
@@ -69,6 +70,33 @@ struct Resolution {
 // exactly as Qobuz returned them — never sanitized. Never throws: a catalog
 // failure must not lose a finished download, so problems are warned about on
 // stderr and swallowed.
+struct FileRecord {
+    int64_t     track_id = 0;
+    std::string path;          // absolute path on disk
+    std::string quality;
+    int         format_id = 0;
+};
+
+struct AssetRecord {
+    std::string kind;          // "cover", "description", "booklet", "lyrics", ...
+    std::string path;          // absolute path on disk
+};
+
+// New-layout record: explicit track ids (filenames are human-readable now,
+// so the id cannot be parsed from the name), plus every sidecar asset
+// (versioned artwork/description/booklet, lyrics, release manifest).
+void record_release(const std::string &root, const kb::Album &album,
+                    const std::vector<FileRecord> &files,
+                    const std::vector<AssetRecord> &assets,
+                    const std::string &country);
+
+// Artist-level assets shared across releases (artist manifest, versioned
+// photo/bio). Creates a placeholder artist row if needed.
+void record_artist_assets(const std::string &root, int artist_id,
+                          const std::vector<AssetRecord> &assets);
+
+// Legacy ID-addressed record (kept for old libraries/tests): parses the
+// leading integer of each path as the track id.
 void record_download(const std::string &root, const kb::Album &album,
                      const std::vector<std::string> &paths, const std::string &quality,
                      int format_id, const std::string &country);

@@ -11,12 +11,12 @@
 // data, and copying it is one statement. Its own format version lives in
 // backup_meta so a newer file can be refused politely instead of misread.
 //
-// The music itself is never copied. Downloads are ID-addressed
-// (<root>/<country>/<album_id>/<track_id>.<format_id>.<ext>), so a list of
-// ids is enough to fetch every byte again — a few hundred KB standing in for
-// hundreds of GB. The country each album was downloaded under is part of that
-// list, because availability is regional: restore() re-downloads each album
-// with an account from the same country it originally came from.
+// The music itself is never copied. The catalog stores the Qobuz ids and
+// quality, so restore() can fetch every byte again (in the current
+// <root>/<COUNTRY>/<Artist>/<Release>/ layout). The country each album was
+// downloaded under is kept because availability is regional: restore()
+// re-downloads each album with an account from the same country it originally
+// came from.
 
 #include <cstdint>
 #include <functional>
