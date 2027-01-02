@@ -53,6 +53,8 @@ struct DownloadQueue::State {
     mutable std::condition_variable idle_cv;
     std::vector<Job> jobs;
     bool active = false;
+    bool stopping = false;
+    std::atomic<bool> cancel{false};   // set on shutdown; passed to the downloader
     dl::Progress progress;
     std::string note;
     QueueContext ctx;
@@ -91,10 +93,19 @@ struct DownloadQueue::State {
 DownloadQueue::DownloadQueue() : st_(std::make_shared<State>()) {}
 
 DownloadQueue::~DownloadQueue() {
-    // Detach from the process-wide progress sink; a worker still running keeps the State alive and finishes harmlessly.
+    // Stop picking new jobs and abort the one in flight; the transfer code
+    // polls `cancel` through QobuzApi and returns promptly. Joining here keeps
+    // the worker from touching the account pool or UI after `run()` unwinds
+    // (the old detached thread was a use-after-free on quit during a download).
+    {
+        std::lock_guard<std::mutex> lk(st_->m);
+        st_->stopping = true;
+        st_->cancel.store(true, std::memory_order_relaxed);
+    }
     dl::set_progress_sink(nullptr);
     // A worker that outlives us must not ring a doorbell that no longer exists.
     set_wake(nullptr);
+    if (worker_.joinable()) worker_.join();
 }
 
 void DownloadQueue::set_wake(Wake wake) {
@@ -108,7 +119,8 @@ void DownloadQueue::set_runner(Runner runner) {
 }
 
 void DownloadQueue::spawn(const std::shared_ptr<State>& st) {
-    std::thread([st] { worker(st); }).detach();
+    if (worker_.joinable()) worker_.join();   // previous run finished; reap before reusing the slot
+    worker_ = std::thread([st] { worker(st); });
 }
 
 void DownloadQueue::worker(std::shared_ptr<State> st) {
@@ -122,8 +134,9 @@ void DownloadQueue::worker(std::shared_ptr<State> st) {
         Runner runner;
         {
             std::lock_guard<std::mutex> lk(st->m);
-            auto it = std::find_if(st->jobs.begin(), st->jobs.end(),
-                                   [](const Job& j) { return j.status == JobStatus::Waiting; });
+            auto it = st->stopping ? st->jobs.end()
+                : std::find_if(st->jobs.begin(), st->jobs.end(),
+                               [](const Job& j) { return j.status == JobStatus::Waiting; });
             if (it == st->jobs.end()) {
                 // Cleared under the same lock enqueue() takes, so an enqueue right after this sees "not active".
                 st->active = false;
@@ -170,7 +183,7 @@ void DownloadQueue::worker(std::shared_ptr<State> st) {
                     if (error.empty()) error = "No account could authenticate";
                 }
             }
-            if (svc) ok = dl::run(*svc, job.item.id, ctx.quality, ctx.download_dir, country, ctx.concurrency, true, true);
+            if (svc) ok = dl::run(*svc, job.item.id, ctx.quality, ctx.download_dir, country, ctx.concurrency, true, true, &st->cancel);
             else if (error.empty()) error = "No account could authenticate";
         } else {
             error = "No account configured";
@@ -219,6 +232,7 @@ void DownloadQueue::enqueue(const QueueContext& ctx, const std::vector<QueueItem
             st_->jobs.push_back(std::move(j));
         }
         st_->note.clear();
+        st_->cancel.store(false, std::memory_order_relaxed);
         if (!st_->active) { st_->active = true; start = true; }
         use_real_sink = !st_->runner;
     }
@@ -245,6 +259,7 @@ void DownloadQueue::retry(const std::string& id) {
             }
         const bool any = std::any_of(st_->jobs.begin(), st_->jobs.end(),
                                      [](const Job& j) { return j.status == JobStatus::Waiting; });
+        if (any) st_->cancel.store(false, std::memory_order_relaxed);
         if (any && !st_->active) { st_->active = true; start = true; }
     }
     st_->notify();

@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -66,6 +67,7 @@ bool run(kb::QobuzApiService &svc,
          const std::string &country,
          int concurrency,
          bool save_extras,
-         bool embed_metadata);
+         bool embed_metadata,
+         const std::atomic<bool>* cancel = nullptr);
 
 } // namespace dl

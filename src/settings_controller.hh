@@ -10,6 +10,7 @@
 #include <functional>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace settings {
@@ -19,6 +20,9 @@ public:
     // Loads config::load() immediately; construction never fails (a fresh
     // install with no config.toml yet is a normal, valid state).
     SettingsController();
+    // Stops and joins an in-flight background backup/restore before the
+    // controller (and the status fields its worker reports into) goes away.
+    ~SettingsController();
 
     const config::Config& config() const { return cfg_; }
     config::Settings& mutable_settings() { cfg_dirty(); return cfg_.settings; }
@@ -97,7 +101,9 @@ private:
     uint64_t revision_ = 0;
 
     std::atomic<bool> backup_busy_{false};
+    std::atomic<bool> backup_cancel_{false};
     std::atomic<bool> config_stale_{false};
+    std::thread backup_thread_;
     mutable std::mutex backup_mutex_;
     std::string backup_status_;
 

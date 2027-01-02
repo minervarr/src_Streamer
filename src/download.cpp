@@ -349,9 +349,11 @@ static kb::TrackProgressFn album_progress(int total_tracks, std::string label,
     };
 }
 
-static kb::DownloadOptions base_opts(int concurrency, bool embed_metadata) {
+static kb::DownloadOptions base_opts(int concurrency, bool embed_metadata,
+                                     const std::atomic<bool>* cancel = nullptr) {
     kb::DownloadOptions opts;
     opts.concurrency = concurrency;
+    opts.cancel = cancel;
     if (embed_metadata) {
         // The release manifest is the complete metadata record. Track files
         // keep only track-level tags instead of repeating album-level fields
@@ -596,7 +598,9 @@ static bool download_release(kb::QobuzApiService &svc,
                              const std::string &country,
                              int concurrency,
                              bool save_extras,
-                             bool embed_metadata) {
+                             bool embed_metadata,
+                             const std::atomic<bool>* cancel) {
+    if (cancel && cancel->load(std::memory_order_relaxed)) return false;
     int format_id = quality_to_format_id(quality);
 
     arc::json::Value raw_album;
@@ -709,6 +713,7 @@ static bool download_release(kb::QobuzApiService &svc,
     std::set<std::string> used_stems;
 
     for (int tid : track_ids) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) return false;
         arc::json::Value raw_track;
         auto tr = svc.get_json("track/get", {{"track_id", std::to_string(tid)}});
         bool have_raw_track = tr.ok() && tr.value().is_object();
@@ -819,6 +824,7 @@ static bool download_release(kb::QobuzApiService &svc,
     std::mutex error_mtx;
     auto worker = [&]() {
         for (;;) {
+            if (cancel && cancel->load(std::memory_order_relaxed)) return;
             size_t idx = next_idx.fetch_add(1);
             if (idx >= to_download.size()) return;
             TrackPlan &p = *to_download[idx];
@@ -826,7 +832,7 @@ static bool download_release(kb::QobuzApiService &svc,
             std::error_code tec;
             fs::remove_all(tmp, tec);
             fs::create_directories(tmp, tec);
-            kb::DownloadOptions opts = base_opts(1, embed_metadata);
+            kb::DownloadOptions opts = base_opts(1, embed_metadata, cancel);
             opts.progress = progress_cb;
             auto res = kb::download_track(svc, p.id, format_id, tmp.u8string(), opts);
             if (!res.ok()) {
@@ -1168,19 +1174,22 @@ static bool download_artist_all(kb::QobuzApiService &svc, int artist_id,
                                 const std::string &quality,
                                 const std::string &output_dir,
                                 const std::string &country,
-                                int concurrency, bool save_extras, bool embed_metadata) {
+                                int concurrency, bool save_extras, bool embed_metadata,
+                                const std::atomic<bool>* cancel) {
     bool any = false;
     int offset = 0;
     const int limit = 100;
     for (;;) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) break;
         auto res = svc.get_release_list(artist_id, limit, offset);
         if (!res.ok() || !res.value().items) break;
         const auto &items = *res.value().items;
         if (items.empty()) break;
         for (const auto &al : items) {
+            if (cancel && cancel->load(std::memory_order_relaxed)) break;
             if (!al || !al->id) continue;
             if (download_release(svc, *al->id, std::nullopt, quality, output_dir, country,
-                                 concurrency, save_extras, embed_metadata))
+                                 concurrency, save_extras, embed_metadata, cancel))
                 any = true;
         }
         if ((int)items.size() < limit) break;
@@ -1193,7 +1202,8 @@ static bool download_playlist_all(kb::QobuzApiService &svc, const std::string &p
                                   const std::string &quality,
                                   const std::string &output_dir,
                                   const std::string &country,
-                                  int concurrency, bool save_extras, bool embed_metadata) {
+                                  int concurrency, bool save_extras, bool embed_metadata,
+                                  const std::atomic<bool>* cancel) {
     auto pl = svc.get_playlist(playlist_id, std::string("tracks"));
     if (!pl.ok() || !pl.value().tracks || !pl.value().tracks->items) return false;
     std::map<std::string, std::vector<int>> by_album;
@@ -1212,8 +1222,9 @@ static bool download_playlist_all(kb::QobuzApiService &svc, const std::string &p
     bool any = false;
     for (const auto &[aid, tids] : by_album) {
         for (int tid : tids) {
+            if (cancel && cancel->load(std::memory_order_relaxed)) break;
             if (download_release(svc, aid, tid, quality, output_dir, country,
-                                 concurrency, save_extras, embed_metadata))
+                                 concurrency, save_extras, embed_metadata, cancel))
                 any = true;
         }
     }
@@ -1227,8 +1238,10 @@ bool run(kb::QobuzApiService &svc,
          const std::string &country,
          int concurrency,
          bool save_extras,
-         bool embed_metadata)
+         bool embed_metadata,
+         const std::atomic<bool>* cancel)
 {
+    if (cancel && cancel->load(std::memory_order_relaxed)) return false;
     auto target_opt = url::parse(target_url);
     if (!target_opt) {
         std::fprintf(stderr, "%s: %s\n", i18n::t("error_parse_url"), target_url.c_str());
@@ -1256,7 +1269,7 @@ bool run(kb::QobuzApiService &svc,
                 album_id = *track_res.value().album->id;
             if (!album_id.empty()) {
                 success = download_release(svc, album_id, tid, quality, output_dir, country,
-                                           concurrency, save_extras, embed_metadata);
+                                           concurrency, save_extras, embed_metadata, cancel);
             } else {
                 report_error(i18n::t("error_download"), "track has no album id");
             }
@@ -1279,7 +1292,7 @@ bool run(kb::QobuzApiService &svc,
             const kb::Album *al = album_res.ok() ? &album_res.value() : nullptr;
             std::printf("%s %s ...\n", i18n::t("downloading_album"), aid.c_str());
             success = download_release(svc, aid, std::nullopt, quality, output_dir, country,
-                                       concurrency, save_extras, embed_metadata);
+                                       concurrency, save_extras, embed_metadata, cancel);
             std::string title_str = al ? al->title.value_or("") : "";
             std::string artist_str = (al && al->artist && al->artist->name) ? *al->artist->name : "";
             int track_cnt = al ? al->tracks_count.value_or(0) : 0;
@@ -1305,7 +1318,7 @@ bool run(kb::QobuzApiService &svc,
             int arid = target.id;
             std::printf("%s %d ...\n", i18n::t("downloading_artist"), arid);
             success = download_artist_all(svc, arid, quality, output_dir, country,
-                                          concurrency, save_extras, embed_metadata);
+                                          concurrency, save_extras, embed_metadata, cancel);
             auto artist_info = svc.get_artist(arid);
             std::string artist_str = (artist_info.ok() && artist_info.value().name)
                 ? *artist_info.value().name : "";
@@ -1319,7 +1332,7 @@ bool run(kb::QobuzApiService &svc,
             const std::string &pid = target.id;
             std::printf("%s %s ...\n", i18n::t("downloading_playlist"), pid.c_str());
             success = download_playlist_all(svc, pid, quality, output_dir, country,
-                                            concurrency, save_extras, embed_metadata);
+                                            concurrency, save_extras, embed_metadata, cancel);
             auto pl_info = svc.get_playlist(pid);
             std::string title_str = (pl_info.ok() && pl_info.value().name) ? *pl_info.value().name : "";
             const std::string *ptitle = title_str.empty() ? nullptr : &title_str;

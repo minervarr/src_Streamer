@@ -30,6 +30,11 @@ namespace ui {
   X(TrackNofM, "Track %d of %d", "Pista %d de %d") \
   X(TracksNofM, "%d of %d tracks", "%d de %d pistas") \
   X(OpenDetails, "Details", "Detalles") \
+  X(ExitButton, "Exit", "Salir") \
+  X(QuitTitle, "Quit Streamer?", "\xC2\xBFSalir de Streamer?") \
+  X(QuitHint, "Press Enter to quit, Escape to stay.", "Pulsa Intro para salir, Escape para quedarte.") \
+  X(QuitButton, "Quit", "Salir") \
+  X(StayButton, "Stay", "Quedarse") \
   X(ShowResultsN, "Show %d results", "Mostrar %d resultados") \
   X(ResultsN, "%d results", "%d resultados") \
   X(TabAll, "All", "Todo") \

@@ -492,7 +492,8 @@ void write_failures(const fs::path &path, const std::vector<RestoreItem> &items)
 } // namespace
 
 RestoreReport restore(const std::string &file, const RestoreOptions &opts,
-                      const Progress &progress) {
+                      const Progress &progress,
+                      const std::atomic<bool>* cancel) {
     const fs::path backup_file = fs::u8path(file);
     if (!fs::exists(backup_file))
         throw std::runtime_error("No such backup file: " + backup_file.u8string());
@@ -650,6 +651,7 @@ RestoreReport restore(const std::string &file, const RestoreOptions &opts,
 
     int done = 0;
     for (auto &it : todo) {
+        if (cancel && cancel->load(std::memory_order_relaxed)) break;
         Svc &slot = service_for(it.country);
         if (!slot.exact) ++rep.no_account;
         if (!slot.svc) {
@@ -667,7 +669,7 @@ RestoreReport restore(const std::string &file, const RestoreOptions &opts,
         bool ok = false;
         try {
             ok = dl::run(*slot.svc, canonical_url(it), quality, rep.root, it.country,
-                         concurrency, /*save_extras=*/true, /*embed_metadata=*/true);
+                         concurrency, /*save_extras=*/true, /*embed_metadata=*/true, cancel);
         } catch (const std::exception &e) {
             it.error = e.what();
         }

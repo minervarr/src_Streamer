@@ -6,10 +6,12 @@
 // Threading: enqueue() returns at once; a worker thread does the work. snapshot() is safe from any thread. `wake`
 // (set_wake) is called, from the worker's thread, after every change, so an interface can ask its loop for a redraw.
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "account_pool.hh"
@@ -90,8 +92,9 @@ public:
 private:
     struct State;
     static void worker(std::shared_ptr<State> st);
-    static void spawn(const std::shared_ptr<State>& st);
+    void spawn(const std::shared_ptr<State>& st);
     std::shared_ptr<State> st_;
+    std::thread worker_;
 };
 
 } // namespace presenter

@@ -15,6 +15,11 @@ namespace settings {
 
 SettingsController::SettingsController() : cfg_(config::load()) {}
 
+SettingsController::~SettingsController() {
+    backup_cancel_.store(true, std::memory_order_relaxed);
+    if (backup_thread_.joinable()) backup_thread_.join();
+}
+
 void SettingsController::select_account(int idx) {
     if (idx < 0 || idx >= (int)cfg_.accounts.size()) return;
     current_ = idx;
@@ -129,14 +134,16 @@ std::string SettingsController::backup_status() const {
 void SettingsController::run_backup_job(std::function<void()> work) {
     bool expected = false;
     if (!backup_busy_.compare_exchange_strong(expected, true)) return;  // one at a time
-    std::thread([this, work = std::move(work)]() {
+    if (backup_thread_.joinable()) backup_thread_.join();
+    backup_cancel_.store(false, std::memory_order_relaxed);
+    backup_thread_ = std::thread([this, work = std::move(work)]() {
         try {
             work();
         } catch (const std::exception& e) {
             set_backup_status(std::string("Failed: ") + e.what());
         }
         backup_busy_.store(false);
-    }).detach();
+    });
 }
 
 // Where the one-file backup and the readable listing are written and looked
@@ -179,7 +186,7 @@ void SettingsController::restore_from() {
             [this](const std::string& line, int done, int total) {
                 set_backup_status("[" + std::to_string(done) + "/" +
                                   std::to_string(total) + "] " + line);
-            });
+            }, &backup_cancel_);
         std::string s = std::to_string(r.downloaded) + " downloaded, " +
                         std::to_string(r.skipped) + " already there, " +
                         std::to_string(r.failed) + " failed";

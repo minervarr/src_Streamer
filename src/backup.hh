@@ -18,6 +18,7 @@
 // re-downloads each album with an account from the same country it originally
 // came from.
 
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <string>
@@ -97,7 +98,8 @@ using Progress = std::function<void(const std::string &line, int done, int total
 // safe and cheap: anything already on disk is skipped, so an interrupted run
 // resumes where it stopped.
 RestoreReport restore(const std::string &file, const RestoreOptions &opts,
-                      const Progress &progress);
+                      const Progress &progress,
+                      const std::atomic<bool>* cancel = nullptr);
 
 // ── readable dump ─────────────────────────────────────────────────────────
 
