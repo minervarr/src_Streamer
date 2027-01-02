@@ -101,6 +101,14 @@ void LibraryController::reload(uint32_t limit) {
     catalog_lost_ = false;
     if (!root_.empty()) {
         albums_ = library::list_albums(root_, limit);
+        // The catalog is only an index: if it is missing (deleted, wiped, or
+        // replaced by a schema change) rebuild it from the manifests right
+        // here. Platforms without the developer CLI (Android) would otherwise
+        // have no way to recover the screen.
+        if (albums_.empty() && library::catalog_looks_lost(root_)) {
+            library::scan(root_, nullptr, false);
+            albums_ = library::list_albums(root_, limit);
+        }
         if (albums_.empty()) catalog_lost_ = library::catalog_looks_lost(root_);
     }
 
