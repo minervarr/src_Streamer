@@ -84,6 +84,7 @@ void LibraryController::set_root(std::string root) {
     albums_.clear();
     selected_ids_.clear();
     delete_pending_ = false;
+    menu_open_ = false;
     clear_status();
     ++revision_;
 }
@@ -120,12 +121,20 @@ std::string LibraryController::cover_path(const library::AlbumEntry& album) cons
     if (!album.cover_path.empty())
         return (fs::u8path(root_) / fs::u8path(album.cover_path)).u8string();
 
-    // No cover asset row. The file may still be there — an older download, or
-    // one adopted by a scan that didn't re-register assets — and it is always
-    // at the same place, so try the conventional path before giving up.
-    if (album.country.empty() || album.id.empty()) return {};
-    return (fs::u8path(root_) / fs::u8path(album.country) / fs::u8path(album.id) / "cover.jpg")
-        .u8string();
+    // No cover asset row. The release directory is stored in the catalog
+    // (dir_path); the current artwork asset is a versioned file, so look for
+    // the newest vNNN_release-artwork.* there before giving up.
+    if (album.dir_path.empty()) return {};
+    std::error_code ec;
+    fs::path dir = fs::u8path(root_) / fs::u8path(album.dir_path);
+    std::string best;
+    for (const auto& e : fs::directory_iterator(dir, ec)) {
+        if (!e.is_regular_file(ec)) continue;
+        std::string name = e.path().filename().u8string();
+        if (name.find("_release-artwork.") == std::string::npos) continue;
+        if (name > best) best = name;
+    }
+    return best.empty() ? std::string() : (dir / fs::u8path(best)).u8string();
 }
 
 void LibraryController::toggle_selected(int index) {

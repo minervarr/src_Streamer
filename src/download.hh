@@ -44,9 +44,9 @@ std::string format_id_to_quality(int fmt);
 
 // Returns true when every requested track is available on disk (newly
 // downloaded or already present). Writes the preserved library layout under
-// output_dir: <COUNTRY>/<Artist>/<Release>/ with manifests, versioned artwork,
-// HTML descriptions, booklet, same-stem lyrics and complete metadata; audio
-// tags are limited to track-level fields.
+// output_dir: <COUNTRY>/artist<artist_id>/release<album_id>/ with manifests,
+// versioned artwork, HTML descriptions, booklet, track<track_id> audio and
+// same-stem lyrics; audio tags are limited to track-level fields.
 bool run(kb::QobuzApiService &svc,
          const std::string &target_url,
          const std::string &quality,

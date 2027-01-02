@@ -44,6 +44,76 @@ static fs::path config_dir() {
 
 fs::path config_path() { return config_dir() / "config.toml"; }
 
+#ifndef _WIN32
+// XDG user-dir lookup: the desktop convention for the user's Music folder.
+// Order: XDG_MUSIC_DIR in the environment, then user-dirs.dirs (the spec's
+// source of truth), then the xdg-user-dir helper if installed, then the
+// hard-coded ~/Music fallback. The directory does not have to exist yet;
+// downloads create it when needed.
+static std::string expand_xdg_home(std::string value, const char *home) {
+    if (!home) return value;
+    const std::string h = home;
+    auto replace_prefix = [&](const std::string &prefix) {
+        if (value.rfind(prefix, 0) == 0) {
+            value = h + value.substr(prefix.size());
+            return true;
+        }
+        return false;
+    };
+    replace_prefix("${HOME}");
+    if (!value.empty() && value[0] == '$') replace_prefix("$HOME");
+    if (!value.empty() && value[0] == '~' && (value.size() == 1 || value[1] == '/'))
+        value = h + value.substr(1);
+    return value;
+}
+
+static std::string music_dir_from_user_dirs(const char *home) {
+    const char *cfg = std::getenv("XDG_CONFIG_HOME");
+    fs::path file;
+    if (cfg && *cfg) file = fs::path(cfg) / "user-dirs.dirs";
+    else if (home && *home) file = fs::path(home) / ".config" / "user-dirs.dirs";
+    else return {};
+    std::ifstream f(file);
+    if (!f) return {};
+    std::string line;
+    while (std::getline(f, line)) {
+        size_t k = 0;
+        while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+        if (line.compare(k, 12, "XDG_MUSIC_DIR") != 0) continue;
+        k += 12;
+        while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+        if (k >= line.size() || line[k] != '=') continue;
+        ++k;
+        while (k < line.size() && (line[k] == ' ' || line[k] == '\t')) ++k;
+        std::string value = line.substr(k);
+        while (!value.empty() && (value.back() == '\r' || value.back() == '\n' ||
+                                  value.back() == ' ' || value.back() == '\t'))
+            value.pop_back();
+        if (value.size() >= 2 &&
+            ((value.front() == '"' && value.back() == '"') ||
+             (value.front() == '\'' && value.back() == '\'')))
+            value = value.substr(1, value.size() - 2);
+        if (value.empty()) return {};
+        return expand_xdg_home(value, home);
+    }
+    return {};
+}
+
+static std::string music_dir_from_xdg_tool() {
+    FILE *pipe = popen("xdg-user-dir MUSIC 2>/dev/null", "r");
+    if (!pipe) return {};
+    char buf[1024];
+    std::string out;
+    if (std::fgets(buf, sizeof buf, pipe)) out = buf;
+    int status = pclose(pipe);
+    if (status != 0) return {};
+    while (!out.empty() && (out.back() == '\n' || out.back() == '\r' ||
+                            out.back() == ' ' || out.back() == '\t'))
+        out.pop_back();
+    return out;
+}
+#endif
+
 static fs::path default_download_dir() {
     if (!g_platform_download_dir.empty()) return g_platform_download_dir;
 #ifdef _WIN32
@@ -52,12 +122,18 @@ static fs::path default_download_dir() {
     return fs::path(".");
 #else
     const char *home = std::getenv("HOME");
-    if (home) {
-        fs::path m = fs::path(home) / "Music";
-        if (fs::exists(m)) return m;
-        return fs::path(home);
+    const fs::path home_music = home ? fs::path(home) / "Music" : fs::path(".");
+    if (const char *env = std::getenv("XDG_MUSIC_DIR"); env && *env) {
+        fs::path p = fs::u8path(expand_xdg_home(env, home));
+        if (!p.empty()) return p;
     }
-    return fs::path(".");
+    std::string from_file = music_dir_from_user_dirs(home);
+    if (!from_file.empty()) return fs::u8path(from_file);
+    std::string from_tool = music_dir_from_xdg_tool();
+    if (!from_tool.empty()) {
+        if (!home || from_tool != std::string(home)) return fs::u8path(from_tool);
+    }
+    return home_music;
 #endif
 }
 

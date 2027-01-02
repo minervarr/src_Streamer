@@ -609,15 +609,19 @@ static bool download_release(kb::QobuzApiService &svc,
     fs::path country_dir = root / fs::u8path(country_clean);
     std::string artist_name = pick_artist_name(album, raw_album);
     int artist_id = (album.artist && album.artist->id) ? *album.artist->id : 0;
-    fs::path artist_dir = library_store::choose_artist_dir(country_dir, artist_name, artist_id);
+    // ID-addressed layout (schema v2): the folder names come from the Qobuz
+    // ids, never from raw artist/title text. The manifests keep the names.
+    fs::path artist_dir = country_dir / fs::u8path(
+        library_store::artist_directory(artist_id, artist_name));
     std::error_code ec;
     fs::create_directories(artist_dir, ec);
     if (ec) {
         report_error(i18n::t("error_download"), "cannot create " + artist_dir.u8string());
         return false;
     }
-    fs::path release_dir = library_store::choose_release_dir(artist_dir, album.title.value_or(""),
-                                                              album.version, album_id);
+    fs::path release_dir = artist_dir / fs::u8path(
+        library_store::release_directory(album_id, album.title.value_or(""),
+                                         album.version ? *album.version : std::string()));
     fs::create_directories(release_dir, ec);
     if (ec) {
         report_error(i18n::t("error_download"), "cannot create " + release_dir.u8string());
@@ -702,21 +706,8 @@ static bool download_release(kb::QobuzApiService &svc,
         plan.raw_full = raw_track;
         plan.raw_stripped = copy_without_key(raw_track, "album");
 
-        if (old_track) {
-            const arc::json::Value &ot = *old_track;
-            std::string f = ot.value("file", "");
-            if (!f.empty() && fs::exists(release_dir / fs::u8path(f), ec)) {
-                plan.file = f;
-                plan.stem = fs::u8path(f).stem().u8string();
-                plan.format_id = static_cast<int>(ot.value("format_id", static_cast<int64_t>(format_id)));
-                plan.quality = ot.value("quality", quality);
-            }
-        }
-        if (plan.stem.empty()) {
-            plan.stem = library_store::track_stem(album, typed);
-            if (used_stems.count(plan.stem))
-                plan.stem += " [" + std::to_string(tid) + "]";
-        }
+        // Track files are named track<track_id>.<ext>; lyrics share the stem.
+        plan.stem = library_store::track_stem(tid);
         used_stems.insert(plan.stem);
         if (plan.file.empty()) {
             for (const char *ext : {".m4a", ".flac", ".mp3", ".ogg"}) {
@@ -725,6 +716,14 @@ static bool download_release(kb::QobuzApiService &svc,
                     plan.file = candidate.filename().u8string();
                     plan.format_id = format_id;
                     plan.quality = quality;
+                    if (old_track) {
+                        std::string f = old_track->value("file", "");
+                        if (f == plan.file) {
+                            plan.format_id = static_cast<int>(old_track->value(
+                                "format_id", static_cast<int64_t>(format_id)));
+                            plan.quality = old_track->value("quality", quality);
+                        }
+                    }
                     break;
                 }
             }
@@ -1090,8 +1089,13 @@ static bool download_release(kb::QobuzApiService &svc,
         file_records.push_back(library::FileRecord{
             p.id, (release_dir / fs::u8path(p.file)).u8string(), p.quality, p.format_id});
     }
-    library::record_release(root, album_for_db, file_records, album_assets, country_clean);
-    library::record_artist_assets(root, artist_id, artist_assets);
+    std::error_code rel_ec;
+    std::string release_rel = fs::relative(release_dir, root, rel_ec).generic_u8string();
+    if (rel_ec) release_rel.clear();
+    std::string artist_rel = fs::relative(artist_dir, root, rel_ec).generic_u8string();
+    if (rel_ec) artist_rel.clear();
+    library::record_release(root, album_for_db, file_records, album_assets, country_clean, release_rel);
+    library::record_artist_assets(root, artist_id, artist_assets, artist_rel);
     return failed.load() == 0;
 }
 

@@ -13,7 +13,7 @@
 //
 // The music itself is never copied. The catalog stores the Qobuz ids and
 // quality, so restore() can fetch every byte again (in the current
-// <root>/<COUNTRY>/<Artist>/<Release>/ layout). The country each album was
+// <root>/<COUNTRY>/artist<artist_id>/release<album_id>/ layout). The country each album was
 // downloaded under is kept because availability is regional: restore()
 // re-downloads each album with an account from the same country it originally
 // came from.

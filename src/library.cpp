@@ -22,7 +22,7 @@ namespace library {
 
 namespace {
 
-constexpr int SCHEMA_VERSION = 2;
+constexpr int SCHEMA_VERSION = 3;
 
 // Applied on every connection. The catalog is rewritten on every download and
 // re-read while the GUI is drawing, on machines that often have a slow disk
@@ -92,17 +92,32 @@ struct Db {
         return v;
     }
 
-    // Version 0 means "no schema yet". Later versions append their changes
-    // as additional `if (v < N)` blocks. user_version is bumped once, after
-    // every block that applies, so a failure in a later block retries.
+    // The catalog is an internal index and the project has not shipped, so
+    // schema v3 is a clean rewrite: any older database is dropped and
+    // recreated empty (the manifests rebuild it with library::scan()).
     void migrate() {
         int v = user_version();
-        if (v >= SCHEMA_VERSION) return;
-        if (v < 1) {
+        if (v == SCHEMA_VERSION) return;
+        if (v > 0) {
+            sqlite3_exec(db,
+                "PRAGMA foreign_keys=OFF;"
+                "DROP VIEW IF EXISTS view_library;"
+                "DROP TABLE IF EXISTS assets;"
+                "DROP TABLE IF EXISTS files;"
+                "DROP TABLE IF EXISTS album_artists;"
+                "DROP TABLE IF EXISTS tracks;"
+                "DROP TABLE IF EXISTS albums;"
+                "DROP TABLE IF EXISTS genres;"
+                "DROP TABLE IF EXISTS labels;"
+                "DROP TABLE IF EXISTS artists;"
+                "PRAGMA user_version=0;"
+                "PRAGMA foreign_keys=ON;",
+                nullptr, nullptr, nullptr);
+        }
         static const char *kSchema = R"sql(
 CREATE TABLE IF NOT EXISTS artists (
   id INTEGER PRIMARY KEY, name TEXT NOT NULL, image_url TEXT, bio TEXT,
-  albums_count INTEGER, updated_at INTEGER NOT NULL);
+  albums_count INTEGER, rel_dir TEXT, updated_at INTEGER NOT NULL);
 
 CREATE TABLE IF NOT EXISTS labels (id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT);
 CREATE TABLE IF NOT EXISTS genres (id INTEGER PRIMARY KEY, name TEXT NOT NULL, slug TEXT);
@@ -121,6 +136,7 @@ CREATE TABLE IF NOT EXISTS albums (
   parental_warning INTEGER, hires INTEGER,
   maximum_bit_depth INTEGER, maximum_sampling_rate REAL, maximum_channel_count INTEGER,
   image_thumbnail TEXT, image_large TEXT, image_max TEXT,
+  country TEXT, release_rel_dir TEXT,
   updated_at INTEGER NOT NULL);
 
 CREATE TABLE IF NOT EXISTS tracks (
@@ -170,28 +186,15 @@ LEFT JOIN albums al  ON al.id = t.album_id
 LEFT JOIN artists ar ON ar.id = al.artist_id
 LEFT JOIN labels lb  ON lb.id = al.label_id
 LEFT JOIN genres g   ON g.id = al.genre_id;
+
+CREATE INDEX IF NOT EXISTS assets_album_kind ON assets(album_id, kind);
+CREATE INDEX IF NOT EXISTS albums_updated ON albums(updated_at);
 )sql";
         char *err = nullptr;
         if (sqlite3_exec(db, kSchema, nullptr, nullptr, &err) != SQLITE_OK) {
             std::string msg = err ? err : "unknown error";
             sqlite3_free(err);
             throw std::runtime_error("Cannot create library schema: " + msg);
-        }
-        }
-        // v2: the album list used to run four correlated subqueries per row.
-        // These two indexes are what the single-pass query in list_albums
-        // actually seeks. Created outside the v1 script so an existing
-        // catalog (user_version already 1) grows them on next open.
-        if (v < 2) {
-            char *err = nullptr;
-            if (sqlite3_exec(db,
-                    "CREATE INDEX IF NOT EXISTS assets_album_kind ON assets(album_id, kind);"
-                    "CREATE INDEX IF NOT EXISTS albums_updated ON albums(updated_at);",
-                    nullptr, nullptr, &err) != SQLITE_OK) {
-                std::string msg = err ? err : "unknown error";
-                sqlite3_free(err);
-                throw std::runtime_error("Cannot index library: " + msg);
-            }
         }
         sqlite3_exec(db, ("PRAGMA user_version=" + std::to_string(SCHEMA_VERSION)).c_str(),
                      nullptr, nullptr, nullptr);
@@ -272,45 +275,27 @@ std::string relative_to(const std::string &root, const std::string &path) {
     return rel.generic_u8string();
 }
 
-// "327841514.27.flac" -> 327841514. Our own naming, so the leading integer is
-// always the track id.
+// "track327841514.flac" -> 327841514 (current ID-addressed layout). Also
+// accepts the old leading-integer form ("327841514.27.flac") so test helpers
+// that build a throwaway catalog by hand keep working.
 std::optional<int64_t> track_id_from_path(const std::string &path) {
     std::string stem = fs::u8path(path).filename().u8string();
     size_t dot = stem.find('.');
     if (dot == std::string::npos || dot == 0) return std::nullopt;
+    std::string head = stem.substr(0, dot);
+    if (head.rfind("track", 0) == 0) head = head.substr(5);
+    if (head.empty()) return std::nullopt;
+    for (char c : head)
+        if (c < '0' || c > '9') return std::nullopt;
     try {
-        return std::stoll(stem.substr(0, dot));
+        return std::stoll(head);
     } catch (...) {
         return std::nullopt;
     }
 }
 
-// "327841514.27.flac" -> 27. 0 when the name is not ours.
-int format_id_from_path(const std::string &path) {
-    std::string stem = fs::u8path(path).filename().u8string();
-    size_t first = stem.find('.');
-    if (first == std::string::npos) return 0;
-    size_t second = stem.find('.', first + 1);
-    if (second == std::string::npos) return 0;
-    try {
-        return std::stoi(stem.substr(first + 1, second - first - 1));
-    } catch (...) {
-        return 0;
-    }
-}
-
-// The sidecar files extras::save_* produce, and the asset kind each maps to.
-const char *asset_kind_for(const std::string &filename) {
-    if (filename == "cover.jpg")             return "cover";
-    if (filename == "booklet.pdf")           return "booklet";
-    if (filename == "album_description.txt") return "description";
-    if (filename == "artist.jpg")            return "artist_image";
-    if (filename == "artist_bio.txt")        return "artist_bio";
-    return nullptr;
-}
-
-// New-layout asset kind inferred from a versioned file name, used only as a
-// fallback when a manifest did not list a sidecar.
+// Asset kind inferred from a versioned file name, used as a fallback when a
+// manifest did not list a sidecar.
 const char *versioned_asset_kind(const std::string &filename) {
     auto has = [&](const char *needle) { return filename.find(needle) != std::string::npos; };
     if (has("_artist-photo.")) return "artist_image";
@@ -321,32 +306,27 @@ const char *versioned_asset_kind(const std::string &filename) {
     return nullptr;
 }
 
-// "FR/<album_id>/<file>" -> "FR". Empty when there is no country tier.
-std::string country_from_rel(const std::string &rel) {
-    size_t first = rel.find('/');
-    if (first == std::string::npos) return {};
-    if (rel.find('/', first + 1) == std::string::npos) return {};
-    return rel.substr(0, first);
-}
-
 const std::string *artist_name_of(const kb::Artist *a) {
     return (a && a->name) ? &*a->name : nullptr;
 }
 
-void upsert_artist(sqlite3 *db, const kb::Artist *artist, int64_t now) {
+void upsert_artist(sqlite3 *db, const kb::Artist *artist, int64_t now,
+                   const std::string &rel_dir = {}) {
     if (!artist || !artist->id) return;
     const std::string *name = artist_name_of(artist);
     Stmt s(db,
-        "INSERT INTO artists (id,name,image_url,albums_count,updated_at) "
-        "VALUES (?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
+        "INSERT INTO artists (id,name,image_url,albums_count,rel_dir,updated_at) "
+        "VALUES (?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET "
         "name=excluded.name, image_url=COALESCE(excluded.image_url,artists.image_url), "
         "albums_count=COALESCE(excluded.albums_count,artists.albums_count), "
+        "rel_dir=COALESCE(NULLIF(excluded.rel_dir,''),artists.rel_dir), "
         "updated_at=excluded.updated_at");
     s.bind(static_cast<int64_t>(*artist->id));
     s.bind(name ? *name : std::string("Unknown Artist"));
     if (artist->image && artist->image->large) s.bind(*artist->image->large);
     else s.bind_null();
     s.bind(artist->albums_count);
+    s.bind(rel_dir);
     s.bind(now);
     s.run();
 }
@@ -369,7 +349,9 @@ void upsert_genre(sqlite3 *db, const std::optional<kb::Genre> &genre) {
     s.run();
 }
 
-void upsert_album(sqlite3 *db, const kb::Album &al, int64_t now) {
+void upsert_album(sqlite3 *db, const kb::Album &al, int64_t now,
+                  const std::string &country = {},
+                  const std::string &release_rel_dir = {}) {
     if (!al.id) return;
 
     upsert_artist(db, al.artist.get(), now);
@@ -381,8 +363,8 @@ void upsert_album(sqlite3 *db, const kb::Album &al, int64_t now) {
         "release_date_original,release_date_stream,released_at,duration,tracks_count,"
         "media_count,product_type,release_type,parental_warning,hires,maximum_bit_depth,"
         "maximum_sampling_rate,maximum_channel_count,image_thumbnail,image_large,"
-        "image_max,updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
+        "image_max,country,release_rel_dir,updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) "
         "ON CONFLICT(id) DO UPDATE SET "
         "title=excluded.title, version=excluded.version, artist_id=excluded.artist_id, "
         "label_id=excluded.label_id, genre_id=excluded.genre_id, upc=excluded.upc, "
@@ -397,7 +379,10 @@ void upsert_album(sqlite3 *db, const kb::Album &al, int64_t now) {
         "maximum_sampling_rate=excluded.maximum_sampling_rate, "
         "maximum_channel_count=excluded.maximum_channel_count, "
         "image_thumbnail=excluded.image_thumbnail, image_large=excluded.image_large, "
-        "image_max=excluded.image_max, updated_at=excluded.updated_at");
+        "image_max=excluded.image_max, "
+        "country=COALESCE(NULLIF(excluded.country,''),albums.country), "
+        "release_rel_dir=COALESCE(NULLIF(excluded.release_rel_dir,''),albums.release_rel_dir), "
+        "updated_at=excluded.updated_at");
 
     s.bind(*al.id);
     s.bind(al.title.value_or(*al.id));   // title is NOT NULL; id is the last resort
@@ -427,6 +412,8 @@ void upsert_album(sqlite3 *db, const kb::Album &al, int64_t now) {
     s.bind(al.image ? al.image->large : std::optional<std::string>{});
     s.bind(al.image ? (al.image->mega ? al.image->mega : al.image->extra_large)
                     : std::optional<std::string>{});
+    s.bind(country);
+    s.bind(release_rel_dir);
     s.bind(now);
     s.run();
 
@@ -578,42 +565,41 @@ AlbumEntry row_to_album(sqlite3_stmt *st) {
     a.country       = col_text(st, 8);
     a.cover_path    = col_text(st, 9);
     a.bytes_on_disk = sqlite3_column_int64(st, 10);
-    if (sqlite3_column_count(st) > 11) {
-        std::string first = col_text(st, 11);
-        if (!first.empty()) {
-            fs::path parent = fs::u8path(first).parent_path();
-            a.dir_path = parent.generic_u8string();
-        }
+    std::string first_rel = col_text(st, 11);
+    std::string release_rel;
+    if (sqlite3_column_count(st) > 12) release_rel = col_text(st, 12);
+    if (release_rel.empty() && !first_rel.empty()) {
+        fs::path parent = fs::u8path(first_rel).parent_path();
+        release_rel = parent.generic_u8string();
     }
+    a.dir_path = release_rel;
     return a;
 }
 
 // The three correlated subqueries at the end are what the GUI's cover grid
-// needs: the country tier (any file's will do — an album lives under exactly
-// one), the cover asset's path, and the album's size on disk.
+// needs: the country tier (the album column first, else any file's), the cover
+// asset's path, and the album's size on disk.
 constexpr const char *kAlbumSelect =
     "SELECT al.id, al.title, al.version, ar.name, lb.name, al.release_date_original, "
     "al.tracks_count, "
     "(SELECT COUNT(*) FROM files f JOIN tracks t ON t.id=f.track_id "
     " WHERE t.album_id=al.id), "
-    "(SELECT f.country FROM files f JOIN tracks t ON t.id=f.track_id "
-    " WHERE t.album_id=al.id AND f.country IS NOT NULL LIMIT 1), "
+    "COALESCE(NULLIF(al.country,''), (SELECT f.country FROM files f JOIN tracks t ON t.id=f.track_id "
+    " WHERE t.album_id=al.id AND f.country IS NOT NULL LIMIT 1)), "
     "(SELECT MAX(a.rel_path) FROM assets a "
     " WHERE a.album_id=al.id AND a.kind='cover'), "
     "(SELECT IFNULL(SUM(f.bytes),0) FROM files f JOIN tracks t ON t.id=f.track_id "
     " WHERE t.album_id=al.id), "
     "(SELECT MIN(f.rel_path) FROM files f JOIN tracks t ON t.id=f.track_id "
-    " WHERE t.album_id=al.id) "
+    " WHERE t.album_id=al.id), "
+    "al.release_rel_dir "
     "FROM albums al "
     "LEFT JOIN artists ar ON ar.id=al.artist_id "
     "LEFT JOIN labels  lb ON lb.id=al.label_id ";
 
-// The whole catalog in one pass. kAlbumSelect's four correlated subqueries
-// re-walk files for every album, which is what made opening the library screen
-// scale with albums × files. file_stats and covers each touch their table
-// once. MIN(country) / MIN(rel_path) stand in for the old "any one row" LIMIT
-// 1: an album lives under a single country, and one cover path is all the
-// grid draws. Aggregates skip NULL, matching the old IS NOT NULL filter.
+// The whole catalog in one pass. file_stats and covers each touch their table
+// once, and the stored release_rel_dir gives every album a directory even when
+// no audio file has landed yet.
 constexpr const char *kAlbumListSelect =
     "WITH file_stats AS ("
     "  SELECT t.album_id AS album_id, COUNT(*) AS nfiles,"
@@ -625,8 +611,10 @@ constexpr const char *kAlbumListSelect =
     "  SELECT album_id, MAX(rel_path) AS rel_path FROM assets"
     "  WHERE kind='cover' GROUP BY album_id) "
     "SELECT al.id, al.title, al.version, ar.name, lb.name, al.release_date_original,"
-    "       al.tracks_count, IFNULL(file_stats.nfiles,0), file_stats.country,"
-    "       covers.rel_path, IFNULL(file_stats.nbytes,0), file_stats.first_rel "
+    "       al.tracks_count, IFNULL(file_stats.nfiles,0),"
+    "       COALESCE(NULLIF(al.country,''), file_stats.country),"
+    "       covers.rel_path, IFNULL(file_stats.nbytes,0), file_stats.first_rel,"
+    "       al.release_rel_dir "
     "FROM albums al "
     "LEFT JOIN artists ar ON ar.id=al.artist_id "
     "LEFT JOIN labels  lb ON lb.id=al.label_id "
@@ -639,14 +627,35 @@ constexpr const char *kAlbumListSelect =
 void record_release(const std::string &root, const kb::Album &album,
                     const std::vector<FileRecord> &files,
                     const std::vector<AssetRecord> &assets,
-                    const std::string &country) {
+                    const std::string &country,
+                    const std::string &release_rel_dir) {
     if (!album.id) return;
     guarded("record release", [&] {
         Db db(db_path(root));
         Transaction tx(db.db);
         int64_t now = now_seconds();
 
-        upsert_album(db.db, album, now);
+        std::string rel_dir = release_rel_dir;
+        if (rel_dir.empty()) {
+            for (const auto &a : assets) {
+                if (!a.path.empty()) {
+                    std::string rel = relative_to(root, a.path);
+                    fs::path parent = fs::u8path(rel).parent_path();
+                    if (!parent.empty()) { rel_dir = parent.generic_u8string(); break; }
+                }
+            }
+        }
+        if (rel_dir.empty()) {
+            for (const auto &f : files) {
+                if (!f.path.empty()) {
+                    std::string rel = relative_to(root, f.path);
+                    fs::path parent = fs::u8path(rel).parent_path();
+                    if (!parent.empty()) { rel_dir = parent.generic_u8string(); break; }
+                }
+            }
+        }
+
+        upsert_album(db.db, album, now, country, rel_dir);
         if (album.tracks && album.tracks->items) {
             for (const auto &t : *album.tracks->items) {
                 if (t) upsert_track(db.db, *t, *album.id, now);
@@ -677,16 +686,30 @@ void record_release(const std::string &root, const kb::Album &album,
 }
 
 void record_artist_assets(const std::string &root, int artist_id,
-                          const std::vector<AssetRecord> &assets) {
+                          const std::vector<AssetRecord> &assets,
+                          const std::string &artist_rel_dir) {
     if (artist_id <= 0) return;
     guarded("record artist assets", [&] {
         Db db(db_path(root));
         Transaction tx(db.db);
         int64_t now = now_seconds();
+        std::string rel_dir = artist_rel_dir;
+        if (rel_dir.empty()) {
+            for (const auto &a : assets) {
+                if (a.path.empty()) continue;
+                std::string rel = relative_to(root, a.path);
+                fs::path parent = fs::u8path(rel).parent_path();
+                if (!parent.empty()) { rel_dir = parent.generic_u8string(); break; }
+            }
+        }
         Stmt ensure(db.db,
-            "INSERT OR IGNORE INTO artists (id,name,updated_at) VALUES (?,?,?)");
+            "INSERT INTO artists (id,name,rel_dir,updated_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET "
+            "rel_dir=COALESCE(NULLIF(excluded.rel_dir,''),artists.rel_dir), "
+            "updated_at=excluded.updated_at");
         ensure.bind(static_cast<int64_t>(artist_id));
         ensure.bind(std::string("Unknown Artist"));
+        ensure.bind(rel_dir);
         ensure.bind(now);
         ensure.run();
         for (const auto &a : assets) {
@@ -713,12 +736,18 @@ void record_download(const std::string &root, const kb::Album &album,
     if (!album.id) return;
     std::vector<FileRecord> files;
     files.reserve(paths.size());
+    std::string rel_dir;
     for (const auto &path : paths) {
         auto tid = track_id_from_path(path);
         if (!tid) continue;
         files.push_back(FileRecord{*tid, path, quality, format_id});
+        if (rel_dir.empty()) {
+            std::string rel = relative_to(root, path);
+            fs::path parent = fs::u8path(rel).parent_path();
+            if (!parent.empty()) rel_dir = parent.generic_u8string();
+        }
     }
-    record_release(root, album, files, {}, country);
+    record_release(root, album, files, {}, country, rel_dir);
 }
 
 void record_track_download(const std::string &root, const kb::Track &track,
@@ -731,9 +760,13 @@ void record_track_download(const std::string &root, const kb::Track &track,
         int64_t now = now_seconds();
 
         std::string album_id;
+        std::string rel_dir;
+        std::string rel = relative_to(root, path);
+        fs::path parent = fs::u8path(rel).parent_path();
+        if (!parent.empty()) rel_dir = parent.generic_u8string();
         if (track.album && track.album->id) {
             album_id = *track.album->id;
-            upsert_album(db.db, *track.album, now);
+            upsert_album(db.db, *track.album, now, country, rel_dir);
         }
         upsert_track(db.db, track, album_id, now);
         upsert_file(db.db, root, *track.id, path, quality, format_id, country, now);
@@ -865,20 +898,31 @@ DeleteReport delete_album(const std::string &root, const std::string &album_id, 
         }
 
         const fs::path rootp = fs::u8path(root);
-        // Locate a new-layout artist.json (if any) so the deleted release can
-        // also be removed from its releases list.
-        fs::path artist_manifest;
-        for (const auto &d : doomed) {
-            fs::path p = rootp / fs::u8path(d.rel);
-            fs::path release_dir = p.parent_path();
-            fs::path artist_dir = release_dir.parent_path();
-            std::error_code mec;
-            if (fs::exists(artist_dir / "artist.json", mec)) {
-                artist_manifest = artist_dir / "artist.json";
+        // The stored release directory locates the artist manifest even when
+        // the release currently has no files (for example only release.json).
+        std::string release_rel;
+        {
+            Stmt s(db.db, "SELECT IFNULL(release_rel_dir,'') FROM albums WHERE id=?");
+            s.bind(album_id);
+            if (s.step()) release_rel = col_text(s.st, 0);
+        }
+        if (release_rel.empty()) {
+            for (const auto &d : doomed) {
+                if (d.rel.empty()) continue;
+                fs::path parent = (rootp / fs::u8path(d.rel)).parent_path();
+                release_rel = relative_to(root, parent.u8string());
                 break;
             }
         }
+        fs::path release_dir = release_rel.empty() ? fs::path() : rootp / fs::u8path(release_rel);
+        fs::path artist_manifest;
+        if (!release_dir.empty()) {
+            std::error_code mec;
+            if (fs::exists(release_dir.parent_path() / "artist.json", mec))
+                artist_manifest = release_dir.parent_path() / "artist.json";
+        }
         std::set<fs::path> touched_dirs;
+        if (!release_dir.empty()) touched_dirs.insert(release_dir);
         std::vector<std::string> unlinked;   // rel_paths whose file is now gone
 
         for (const auto &d : doomed) {
@@ -994,14 +1038,13 @@ bool catalog_looks_lost(const std::string &root) {
 }
 
 ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool dry_run) {
+    (void)fetch_album;   // manifests carry all metadata; kept for API compatibility
     ScanReport report;
     guarded("scan", [&] {
         Db db(db_path(root));
 
         // Everything the catalog currently claims, so anything left over at
-        // the end is a row whose file has gone. One read of `files`: the old
-        // code scanned it twice into two std::maps (node-allocated, and the
-        // second map existed only to compare sizes).
+        // the end is a row whose file has gone.
         struct ClaimedFile { int64_t track_id; int64_t bytes; };
         std::unordered_map<std::string, ClaimedFile> claimed;
         {
@@ -1012,13 +1055,6 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                                             sqlite3_column_int64(s.st, 2)});
         }
 
-        std::unordered_set<int64_t> known_tracks;
-        {
-            Stmt s(db.db, "SELECT id FROM tracks");
-            while (s.step()) known_tracks.insert(sqlite3_column_int64(s.st, 0));
-        }
-
-        std::map<std::string, std::optional<kb::Album>> fetched;   // album_id -> metadata
         struct PendingAsset {
             std::string abs_path;
             std::string album_id;   // empty for artist assets
@@ -1029,33 +1065,57 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
 
         int64_t now = now_seconds();
         Transaction tx(db.db);
-        std::unordered_set<std::string> manifest_files;
+        std::unordered_set<std::string> handled;
 
-        auto claim_file = [&](const std::string &abs, int64_t *out_size) -> bool {
+        auto mark_handled = [&](const std::string &abs) {
             std::string rel = relative_to(root, abs);
-            manifest_files.insert(rel);
+            handled.insert(rel);
+            return rel;
+        };
+        auto claim_for_asset = [&](const std::string &abs) {
+            std::string rel = mark_handled(abs);
             auto it = claimed.find(rel);
-            if (it == claimed.end()) return false;
-            if (out_size) *out_size = it->second.bytes;
+            if (it == claimed.end()) return;
+            std::error_code fec;
+            int64_t disk = static_cast<int64_t>(fs::file_size(fs::u8path(abs), fec));
+            if (!fec && it->second.bytes != disk) ++report.updated;
             claimed.erase(it);
-            return true;
         };
 
-        auto process_release_manifest = [&](const fs::path &dir) {
+        auto process_release = [&](const fs::path &dir) {
             arc::json::Value m;
             if (!library_store::load_json_file(dir / "release.json", m)) return;
             std::string album_id = m.value("album_id", "");
             const arc::json::Value *album_raw = m.find("qobuz");
-            if ((!album_raw || !album_raw->is_object())) album_raw = m.find("album");
+            if (!album_raw || !album_raw->is_object()) album_raw = m.find("album");
             if (album_id.empty() && album_raw && album_raw->is_object())
                 album_id = album_raw->value("id", "");
             if (album_id.empty()) return;
+
+            const std::string rel_dir = relative_to(root, dir.u8string());
+            std::string country = m.value("country", "");
+            if (country.empty()) {
+                size_t slash = rel_dir.find('/');
+                if (slash != std::string::npos) country = rel_dir.substr(0, slash);
+            }
 
             kb::Album album;
             if (album_raw && album_raw->is_object()) {
                 try { album = album_raw->get<kb::Album>(); } catch (...) {}
             }
             if (!album.id) album.id = album_id;
+            if (!album.title) {
+                std::string t = m.value("title", "");
+                if (!t.empty()) album.title = t;
+            }
+            if (!album.artist) {
+                std::string an = m.value("artist", "");
+                if (!an.empty()) {
+                    auto ar = std::make_shared<kb::Artist>();
+                    ar->name = an;
+                    album.artist = ar;
+                }
+            }
             if (album.tracks) album.tracks->items.reset();
             else album.tracks = kb::ItemSearchResult<std::shared_ptr<kb::Track>>{};
             album.tracks->items = std::vector<std::shared_ptr<kb::Track>>{};
@@ -1076,6 +1136,10 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                     if (!track.id && tid > 0) track.id = static_cast<int>(tid);
                     if (track.id) tid = *track.id;
                     if (tid <= 0) continue;
+                    if (!track.title) {
+                        std::string t = tv.value("title", "");
+                        if (!t.empty()) track.title = t;
+                    }
                     parsed_tracks.emplace_back(tid, track);
 
                     std::string file = tv.value("file", "");
@@ -1083,18 +1147,25 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                         fs::path abs = dir / fs::u8path(file);
                         std::error_code fec;
                         if (fs::exists(abs, fec)) {
+                            std::string rel = mark_handled(abs.u8string());
                             ++report.files_seen;
                             int64_t old_size = -1;
-                            bool known = claim_file(abs.u8string(), &old_size);
+                            bool known = false;
+                            auto it = claimed.find(rel);
+                            if (it != claimed.end()) {
+                                known = true;
+                                old_size = it->second.bytes;
+                                claimed.erase(it);
+                            }
                             int64_t disk_size = static_cast<int64_t>(fs::file_size(abs, fec));
                             if (known) {
                                 if (!fec && old_size != disk_size) ++report.updated;
                             } else {
                                 ++report.adopted;
                             }
-                            std::string quality = tv.value("quality", "flac");
-                            int fmt = static_cast<int>(tv.value("format_id", 0LL));
-                            pending_files.push_back({tid, abs.u8string(), quality, fmt});
+                            pending_files.push_back({tid, abs.u8string(),
+                                                     tv.value("quality", "flac"),
+                                                     static_cast<int>(tv.value("format_id", 0LL))});
                         }
                     }
                     const arc::json::Value *ly = tv.find("lyrics");
@@ -1105,7 +1176,7 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                             fs::path abs = dir / fs::u8path(f);
                             std::error_code fec;
                             if (!fs::exists(abs, fec)) continue;
-                            claim_file(abs.u8string(), nullptr);
+                            claim_for_asset(abs.u8string());
                             ++report.files_seen;
                             pending_assets.push_back({abs.u8string(), album_id, 0, "lyrics"});
                         }
@@ -1113,21 +1184,20 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                 }
             }
             if (!dry_run) {
-                upsert_album(db.db, album, now);
+                upsert_album(db.db, album, now, country, rel_dir);
                 for (auto &[tid, track] : parsed_tracks) {
                     if (!track.id) track.id = static_cast<int>(tid);
                     upsert_track(db.db, track, album_id, now);
                 }
                 for (const auto &f : pending_files) {
-                    upsert_file(db.db, root, f.tid, f.abs, f.quality, f.fmt,
-                                m.value("country", ""), now);
+                    upsert_file(db.db, root, f.tid, f.abs, f.quality, f.fmt, country, now);
                 }
             }
             {
                 fs::path rp = dir / "release.json";
                 std::error_code rec;
                 if (fs::exists(rp, rec)) {
-                    manifest_files.insert(relative_to(root, rp.u8string()));
+                    mark_handled(rp.u8string());
                     ++report.files_seen;
                     pending_assets.push_back({rp.u8string(), album_id, 0, "release_manifest"});
                 }
@@ -1146,26 +1216,37 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                         fs::path abs = dir / fs::u8path(f);
                         std::error_code fec;
                         if (!fs::exists(abs, fec)) continue;
-                        claim_file(abs.u8string(), nullptr);
+                        claim_for_asset(abs.u8string());
                         ++report.files_seen;
                         pending_assets.push_back({abs.u8string(), album_id, 0, kind});
                     }
                 }
             }
-            // Any leftover files in this folder that the manifest did not list
-            // still get claimed/counted below; the recursion is skipped because
-            // this folder has already been handled.
+            // Files in the release folder the manifest did not list: keep the
+            // catalog row in sync if it was already known, otherwise count it
+            // as an orphan (never silently adopt guessed metadata).
             std::error_code lec;
-            for (const auto &e : fs::recursive_directory_iterator(dir, fs::directory_options::skip_permission_denied, lec)) {
+            for (const auto &e : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, lec)) {
                 if (lec) break;
                 if (!e.is_regular_file(lec)) continue;
                 std::string abs = e.path().u8string();
-                int64_t old_size = -1;
-                if (claim_file(abs, &old_size)) ++report.updated;
+                std::string rel = relative_to(root, abs);
+                if (handled.count(rel)) continue;
+                mark_handled(abs);
+                ++report.files_seen;
+                auto it = claimed.find(rel);
+                if (it != claimed.end()) {
+                    std::error_code fec;
+                    int64_t disk = static_cast<int64_t>(fs::file_size(e.path(), fec));
+                    if (!fec && it->second.bytes != disk) ++report.updated;
+                    claimed.erase(it);
+                } else {
+                    ++report.unknown;
+                }
             }
         };
 
-        auto process_artist_manifest = [&](const fs::path &dir) {
+        auto process_artist = [&](const fs::path &dir) {
             arc::json::Value m;
             if (!library_store::load_json_file(dir / "artist.json", m)) return;
             int artist_id = static_cast<int>(m.value("artist_id", 0LL));
@@ -1178,12 +1259,13 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
             if (artist_id <= 0) return;
             if (!a.id) a.id = artist_id;
             if (!a.name) a.name = m.value("name", "Unknown Artist");
-            if (!dry_run) upsert_artist(db.db, &a, now);
+            const std::string rel_dir = relative_to(root, dir.u8string());
+            if (!dry_run) upsert_artist(db.db, &a, now, rel_dir);
             {
                 fs::path ap = dir / "artist.json";
                 std::error_code aec;
                 if (fs::exists(ap, aec)) {
-                    manifest_files.insert(relative_to(root, ap.u8string()));
+                    mark_handled(ap.u8string());
                     ++report.files_seen;
                     pending_assets.push_back({ap.u8string(), "", artist_id, "artist_manifest"});
                 }
@@ -1201,10 +1283,29 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                         fs::path abs = dir / fs::u8path(f);
                         std::error_code fec;
                         if (!fs::exists(abs, fec)) continue;
-                        claim_file(abs.u8string(), nullptr);
+                        claim_for_asset(abs.u8string());
                         ++report.files_seen;
                         pending_assets.push_back({abs.u8string(), "", artist_id, kind});
                     }
+                }
+            }
+            std::error_code lec;
+            for (const auto &e : fs::directory_iterator(dir, fs::directory_options::skip_permission_denied, lec)) {
+                if (lec) break;
+                if (!e.is_regular_file(lec)) continue;
+                std::string abs = e.path().u8string();
+                std::string rel = relative_to(root, abs);
+                if (handled.count(rel)) continue;
+                mark_handled(abs);
+                ++report.files_seen;
+                auto it = claimed.find(rel);
+                if (it != claimed.end()) {
+                    std::error_code fec;
+                    int64_t disk = static_cast<int64_t>(fs::file_size(e.path(), fec));
+                    if (!fec && it->second.bytes != disk) ++report.updated;
+                    claimed.erase(it);
+                } else {
+                    ++report.unknown;
                 }
             }
         };
@@ -1220,115 +1321,24 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
                 if (dname == ".streamer") { it.disable_recursion_pending(); continue; }
                 std::error_code mec;
                 if (fs::exists(it->path() / "release.json", mec)) {
-                    process_release_manifest(it->path());
+                    process_release(it->path());
                     it.disable_recursion_pending();
-                    continue;
-                }
-                if (fs::exists(it->path() / "artist.json", mec)) {
-                    process_artist_manifest(it->path());
+                } else if (fs::exists(it->path() / "artist.json", mec)) {
+                    process_artist(it->path());
                 }
                 continue;
             }
             if (!it->is_regular_file(ec)) continue;
-
-            std::string abs = it->path().u8string();
-            std::string rel = relative_to(root, abs);
+            std::string rel = relative_to(root, it->path().u8string());
             if (rel == "streamer-library.json") continue;
-            if (manifest_files.count(rel)) continue;
+            if (handled.count(rel)) continue;
+            mark_handled(it->path().u8string());
             ++report.files_seen;
-
-            auto tid = track_id_from_path(abs);
-            std::string album_id = it->path().parent_path().filename().u8string();
-            if (!tid) {
-                // Assets carry a foreign key onto albums, so they cannot be
-                // written until every album row exists — deferred to a second
-                // pass rather than relying on directory iteration order.
-                if (asset_kind_for(it->path().filename().u8string())) {
-                    pending_assets.push_back({abs, album_id, 0, ""});
-                } else {
-                    ++report.unknown;
-                }
-                continue;
-            }
-
-            auto existing = claimed.find(rel);
-            if (existing != claimed.end()) {
-                int64_t on_disk = static_cast<int64_t>(fs::file_size(it->path(), ec));
-                if (!ec && existing->second.bytes != on_disk) {
-                    if (!dry_run) {
-                        upsert_file(db.db, root, *tid, abs,
-                                    dl::format_id_to_quality(format_id_from_path(abs)),
-                                    format_id_from_path(abs), country_from_rel(rel), now);
-                    }
-                    ++report.updated;
-                }
-                claimed.erase(existing);
-                continue;
-            }
-
-            // Not in the catalog. Adopt it, re-fetching the album's metadata
-            // when the catalog has never seen this track — which is exactly
-            // the case after .streamer/ was deleted.
-            if (known_tracks.find(*tid) == known_tracks.end()) {
-                if (!fetch_album) {
-                    ++report.unknown;
-                    continue;
-                }
-                auto cached = fetched.find(album_id);
-                if (cached == fetched.end()) {
-                    cached = fetched.emplace(album_id, fetch_album(album_id)).first;
-                    if (cached->second) ++report.fetched;
-                }
-                if (!cached->second) {
-                    ++report.unknown;
-                    continue;
-                }
-                if (!dry_run) {
-                    upsert_album(db.db, *cached->second, now);
-                    if (cached->second->tracks && cached->second->tracks->items) {
-                        for (const auto &t : *cached->second->tracks->items) {
-                            if (t && t->id) {
-                                upsert_track(db.db, *t, album_id, now);
-                                known_tracks.insert(*t->id);
-                            }
-                        }
-                    }
-                }
-            }
-            if (!dry_run) {
-                upsert_file(db.db, root, *tid, abs,
-                            dl::format_id_to_quality(format_id_from_path(abs)),
-                            format_id_from_path(abs), country_from_rel(rel), now);
-            }
-            ++report.adopted;
+            ++report.unknown;
         }
 
-        // Artist assets live under .streamer/artists/<artist_id>/, which the
-        // walk above deliberately skips, so collect them separately.
-        {
-            fs::path artists_dir = fs::u8path(root) / ".streamer" / "artists";
-            std::error_code aec;
-            for (const auto &dir : fs::directory_iterator(artists_dir, aec)) {
-                if (aec) break;
-                if (!dir.is_directory(aec)) continue;
-                int artist_id = 0;
-                try {
-                    artist_id = std::stoi(dir.path().filename().u8string());
-                } catch (...) {
-                    continue;
-                }
-                for (const auto &f : fs::directory_iterator(dir.path(), aec)) {
-                    if (aec) break;
-                    if (!f.is_regular_file(aec)) continue;
-                    if (asset_kind_for(f.path().filename().u8string())) {
-                        pending_assets.push_back({f.path().u8string(), {}, artist_id, ""});
-                    }
-                }
-            }
-        }
-
-        // Owners, loaded once after the walk so albums adopted above are
-        // visible. The old code ran SELECT 1 per sidecar.
+        // Owners, loaded once after the walk so albums/artists adopted above
+        // are visible. The old code ran SELECT 1 per sidecar.
         std::unordered_set<std::string> known_albums;
         std::unordered_set<int64_t> known_artists;
         {
@@ -1346,23 +1356,19 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
             "VALUES (?,?,?,?,?) ON CONFLICT(rel_path) DO UPDATE SET "
             "kind=excluded.kind, bytes=excluded.bytes");
         for (const auto &asset : pending_assets) {
-            const char *kind = nullptr;
-            if (!asset.kind.empty()) kind = asset.kind.c_str();
-            else {
+            const char *kind = asset.kind.empty() ? nullptr : asset.kind.c_str();
+            if (!kind) {
                 std::string fn = fs::u8path(asset.abs_path).filename().u8string();
-                kind = asset_kind_for(fn);
-                if (!kind) kind = versioned_asset_kind(fn);
+                kind = versioned_asset_kind(fn);
             }
             if (!kind) continue;
-            // Both columns are foreign keys; inserting against a row that is
-            // not there throws and would abort the whole scan.
             bool owner_known = false;
             if (!asset.album_id.empty())
                 owner_known = known_albums.count(asset.album_id) != 0;
             else if (asset.artist_id != 0)
                 owner_known = known_artists.count(static_cast<int64_t>(asset.artist_id)) != 0;
             if (!owner_known) {
-                ++report.unknown;   // orphan sidecar we cannot attach to anything
+                ++report.unknown;
                 continue;
             }
             if (!dry_run) {
@@ -1393,7 +1399,6 @@ ScanReport scan(const std::string &root, const AlbumFetcher &fetch_album, bool d
             ++report.removed;
         }
         // Cover art, booklets and artist images go stale the same way.
-        // Collected first, then deleted — do not mutate a table mid-SELECT.
         std::vector<std::string> stale_assets;
         {
             Stmt s(db.db, "SELECT rel_path FROM assets");

@@ -3,14 +3,17 @@
 // The library catalog: a SQLite database living inside the library root, at
 // <root>/.streamer/library.db.
 //
-// New downloads use the human-readable preserved layout
-// <root>/<COUNTRY>/<Artist>/<Release>/ with release.json/artist.json
-// manifests, versioned assets and same-stem lyrics (see library_store.hh).
-// The catalog remains an internal queryable index (album grid, search
+// The filesystem is ID-addressed schema v2:
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/
+// with artist.json / release.json manifests, versioned assets and same-stem
+// track<track_id> audio/lyrics files (see library_store.hh and
+// doc_Streamer/LIBRARY_FORMAT.tex).
+//
+// The catalog is an internal queryable index (album grid, search
 // "already downloaded" checks, backup/restore); it can be rebuilt offline from
-// the manifests with scan(). Older ID-addressed libraries
-// (<root>/<country>/<album_id>/<track_id>.<format_id>.<ext>) remain readable
-// and supported. Schema version is tracked in PRAGMA user_version.
+// the manifests with scan(). There is no migration from older catalog
+// versions: schema version 3 drops and recreates the tables (the project has
+// not shipped yet). Schema version is tracked in PRAGMA user_version.
 
 #include <cstdint>
 #include <functional>
@@ -50,10 +53,9 @@ struct AlbumEntry {
 
     // Enough to find the album on disk and to show it: the country tier its
     // directory sits under, the release directory relative to the root
-    // (derived from the files, so both old ID-addressed and new
-    // <country>/<artist>/<release> layouts work), the current cover asset's
-    // path relative to the root (empty when no cover was ever downloaded),
-    // and the summed size of its files.
+    // (e.g. "GB/artist7/releaseALB1", stored in albums.release_rel_dir), the
+    // current cover asset's path relative to the root (empty when no cover was
+    // ever downloaded), and the summed size of its audio files.
     std::string country;
     std::string dir_path;
     std::string cover_path;
@@ -82,21 +84,24 @@ struct AssetRecord {
     std::string path;          // absolute path on disk
 };
 
-// New-layout record: explicit track ids (filenames are human-readable now,
-// so the id cannot be parsed from the name), plus every sidecar asset
-// (versioned artwork/description/booklet, lyrics, release manifest).
+// Release record: explicit track ids (track<track_id>.<ext>), every sidecar
+// asset (versioned artwork/description/booklet, lyrics, release manifest) and
+// the ID-addressed release directory relative to the root.
 void record_release(const std::string &root, const kb::Album &album,
                     const std::vector<FileRecord> &files,
                     const std::vector<AssetRecord> &assets,
-                    const std::string &country);
+                    const std::string &country,
+                    const std::string &release_rel_dir = {});
 
 // Artist-level assets shared across releases (artist manifest, versioned
 // photo/bio). Creates a placeholder artist row if needed.
 void record_artist_assets(const std::string &root, int artist_id,
-                          const std::vector<AssetRecord> &assets);
+                          const std::vector<AssetRecord> &assets,
+                          const std::string &artist_rel_dir = {});
 
-// Legacy ID-addressed record (kept for old libraries/tests): parses the
-// leading integer of each path as the track id.
+// Convenience record used by tests/tools: parses the track id from
+// track<id>.<ext> (or a leading integer) and stores the parent directory as
+// the release directory.
 void record_download(const std::string &root, const kb::Album &album,
                      const std::vector<std::string> &paths, const std::string &quality,
                      int format_id, const std::string &country);

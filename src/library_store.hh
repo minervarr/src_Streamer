@@ -1,20 +1,24 @@
 #pragma once
 // Filesystem layout and manifests for a preserved Streamer library.
 //
-// Layout (new downloads):
+// Layout (ID-addressed, schema v2):
 //   <root>/streamer-library.json
-//   <root>/<COUNTRY>/<Artist>/artist.json
-//   <root>/<COUNTRY>/<Artist>/vNNN_artist-photo.<ext>
-//   <root>/<COUNTRY>/<Artist>/vNNN_artist-bio.html
-//   <root>/<COUNTRY>/<Artist>/<Release>/release.json
-//   <root>/<COUNTRY>/<Artist>/<Release>/vNNN_release-artwork.<ext>
-//   <root>/<COUNTRY>/<Artist>/<Release>/vNNN_release-description.html
-//   <root>/<COUNTRY>/<Artist>/<Release>/vNNN_booklet.pdf
-//   <root>/<COUNTRY>/<Artist>/<Release>/<stem>.m4a
-//   <root>/<COUNTRY>/<Artist>/<Release>/<stem>.lrc
-//   <root>/<COUNTRY>/<Artist>/<Release>/<stem>.json  (raw Qobuz lyrics JSON)
+//   <root>/<COUNTRY>/artist<artist_id>/artist.json
+//   <root>/<COUNTRY>/artist<artist_id>/vNNN_artist-photo.<ext>
+//   <root>/<COUNTRY>/artist<artist_id>/vNNN_artist-bio.html
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/release.json
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/vNNN_release-artwork.<ext>
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/vNNN_release-description.html
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/vNNN_booklet.pdf
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/track<track_id>.<ext>
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/track<track_id>.lrc
+//   <root>/<COUNTRY>/artist<artist_id>/release<album_id>/track<track_id>.json
 //
-// Versioned assets are content-hash deduplicated and never overwritten.
+// Artist and release directory names are deterministic camelCase tokens built
+// from the Qobuz ids (letters and digits only): artist<id>, release<album_id>,
+// track<track_id>. Raw titles and artist names live in the JSON manifests and
+// in the audio tags, never in path components. Versioned assets are
+// content-hash deduplicated and never overwritten.
 
 #include <filesystem>
 #include <optional>
@@ -47,6 +51,23 @@ VersionedAsset store_versioned_asset(const std::filesystem::path &dir,
                                      const std::string &extension,
                                      const std::string &bytes);
 
+// Deterministic, filesystem-safe ID tokens. Qobuz ids are alphanumeric; any
+// other byte is escaped as '-' plus two lowercase hex digits (injective over
+// the alphanumeric alphabet and never contains a path separator or a space).
+std::string id_component(const std::string &prefix, const std::string &raw_id);
+
+// Directory names relative to the country / artist directory:
+//   artist<artist_id>   or artistUnknown<8-hex-hash> when artist_id <= 0
+//   release<album_id>   or releaseUnknown<8-hex-hash> when album_id is empty
+//   track<track_id>     (stem shared by audio, .lrc and .json lyrics)
+std::string artist_directory(int artist_id, const std::string &artist_name = {});
+std::string release_directory(const std::string &album_id,
+                              const std::string &title = {},
+                              const std::string &version = {});
+std::string track_stem(int track_id);
+
+// Legacy helpers used only by the old unit tests / callers that still need
+// safe filenames for non-ID values (country codes, etc.).
 std::filesystem::path choose_artist_dir(const std::filesystem::path &country_dir,
                                         const std::string &artist_name, int artist_id);
 std::filesystem::path choose_release_dir(const std::filesystem::path &artist_dir,

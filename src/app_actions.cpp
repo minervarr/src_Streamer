@@ -1,6 +1,9 @@
 #include "app_actions.hh"
 
 #include <algorithm>
+#include <cctype>
+#include <filesystem>
+#include <vector>
 
 namespace presenter {
 
@@ -120,15 +123,48 @@ bool AppActions::act(ui::Action action, int arg, const std::string& text) {
         const auto& albums = library_.albums();
         if (arg < 0 || static_cast<size_t>(arg) >= albums.size()) return false;
         const auto& a = albums[static_cast<size_t>(arg)];
-        std::string dir;
+        namespace fs = std::filesystem;
+        fs::path dir;
         if (!a.dir_path.empty())
-            dir = library_.root() + "/" + a.dir_path;
+            dir = fs::u8path(library_.root()) / fs::u8path(a.dir_path);
+        else if (!a.country.empty() && !a.id.empty())
+            dir = fs::u8path(library_.root()) / fs::u8path(a.country) / fs::u8path(a.id);
         else
-            dir = library_.root() + "/" + (a.country.empty() ? std::string() : a.country + "/") + a.id;
-        if (action == Action::LibraryCopyPath) { if (!fx_.copy_text) return false; fx_.copy_text(dir); return true; }
-        if (action == Action::LibraryPlay) { if (!fx_.play_file) return false; fx_.play_file(dir); return true; }
+            dir = fs::u8path(library_.root());
+        const std::string dirStr = dir.u8string();
+        if (action == Action::LibraryCopyPath) { if (!fx_.copy_text) return false; fx_.copy_text(dirStr); return true; }
+        if (action == Action::LibraryPlay) {
+            if (!fx_.play_file) return false;
+            // Play the first audio file of the release (sorted by the
+            // ID-addressed track filename), falling back to the folder.
+            std::string target = dirStr;
+            std::error_code ec;
+            std::vector<fs::path> audio;
+            for (const auto& e : fs::directory_iterator(dir, ec)) {
+                if (ec) break;
+                if (!e.is_regular_file(ec)) continue;
+                std::string ext = e.path().extension().u8string();
+                for (char& c : ext) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                if (ext == ".flac" || ext == ".m4a" || ext == ".mp3" || ext == ".ogg" ||
+                    ext == ".opus" || ext == ".wav" || ext == ".aac")
+                    audio.push_back(e.path());
+            }
+            auto track_number = [](const fs::path& p) -> long long {
+                std::string stem = p.stem().u8string();
+                if (stem.rfind("track", 0) != 0) return 0;
+                try { return std::stoll(stem.substr(5)); } catch (...) { return 0; }
+            };
+            std::sort(audio.begin(), audio.end(), [&](const fs::path& a, const fs::path& b) {
+                const long long na = track_number(a), nb = track_number(b);
+                if (na != nb) return na < nb;
+                return a.u8string() < b.u8string();
+            });
+            if (!audio.empty()) target = audio.front().u8string();
+            fx_.play_file(target);
+            return true;
+        }
         if (!fx_.open_folder) return false;
-        fx_.open_folder(dir);
+        fx_.open_folder(dirStr);
         return true;
     }
     case Action::LibraryRedownload: {

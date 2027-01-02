@@ -323,85 +323,60 @@ arc::json::Value make_asset_entry(const VersionedAsset &asset,
     return entry;
 }
 
-namespace {
-
-bool manifest_owner_matches(const fs::path &dir, const char *manifest_name,
-                            const char *id_key, const std::string &id_value) {
-    arc::json::Value m;
-    if (!load_json_file(dir / manifest_name, m)) return false;
-    const arc::json::Value *v = m.find(id_key);
-    if (!v) return false;
-    std::string got;
-    if (v->is_string()) got = v->as_string();
-    else if (v->is_number()) got = v->dump();
-    return got == id_value;
+std::string id_component(const std::string &prefix, const std::string &raw_id) {
+    static const char *kHex = "0123456789abcdef";
+    std::string out = prefix;
+    out.reserve(prefix.size() + raw_id.size());
+    for (unsigned char c : raw_id) {
+        if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')) {
+            out.push_back(static_cast<char>(c));
+        } else {
+            out.push_back('-');
+            out.push_back(kHex[c >> 4]);
+            out.push_back(kHex[c & 0x0F]);
+        }
+    }
+    return out;
 }
 
+namespace {
+std::string unknown_id(const std::string &prefix, const std::string &seed) {
+    // CamelCase token with a deterministic lowercase hex suffix. No spaces,
+    // no punctuation other than ASCII letters and digits.
+    return prefix + "Unknown" + arc::sha256_hex(seed).substr(0, 8);
+}
 } // namespace
 
+std::string artist_directory(int artist_id, const std::string &artist_name) {
+    if (artist_id > 0) return id_component("artist", std::to_string(artist_id));
+    return unknown_id("artist", artist_name);
+}
+
+std::string release_directory(const std::string &album_id,
+                              const std::string &title,
+                              const std::string &version) {
+    if (!album_id.empty()) return id_component("release", album_id);
+    return unknown_id("release", title + "\n" + version);
+}
+
+std::string track_stem(int track_id) {
+    if (track_id > 0) return id_component("track", std::to_string(track_id));
+    return unknown_id("track", "0");
+}
+
 fs::path choose_artist_dir(const fs::path &country_dir, const std::string &artist_name, int artist_id) {
-    std::string base = sanitize_component(artist_name, artist_id > 0 ? "Unknown Artist" : "Unknown Artist");
-    fs::path dir = country_dir / fs::u8path(base);
-    std::string id = std::to_string(artist_id);
-    std::error_code ec;
-    if (!fs::exists(dir, ec) || (artist_id > 0 && manifest_owner_matches(dir, "artist.json", "artist_id", id)))
-        return dir;
-    for (int n = 1; n < 1000; ++n) {
-        std::string suffix = " [" + id + (n == 1 ? "" : "-" + std::to_string(n)) + "]";
-        fs::path alt = country_dir / fs::u8path(base + suffix);
-        if (!fs::exists(alt, ec)) return alt;
-        if (artist_id > 0 && manifest_owner_matches(alt, "artist.json", "artist_id", id)) return alt;
-    }
-    return dir;
+    return country_dir / fs::u8path(artist_directory(artist_id, artist_name));
 }
 
 fs::path choose_release_dir(const fs::path &artist_dir, const std::string &title,
                             const std::optional<std::string> &version, const std::string &album_id) {
-    std::string full = title.empty() ? std::string("Untitled Release") : title;
-    if (version && !version->empty()) full += " (" + *version + ")";
-    std::string base = sanitize_component(full, "Untitled Release");
-    fs::path dir = artist_dir / fs::u8path(base);
-    std::error_code ec;
-    auto matches = [&](const fs::path &p) {
-        return manifest_owner_matches(p, "release.json", "album_id", album_id);
-    };
-    if (!fs::exists(dir, ec) || matches(dir)) return dir;
-    fs::path alt = artist_dir / fs::u8path(base + " [" + sanitize_component(album_id, "release") + "]");
-    if (!fs::exists(alt, ec) || matches(alt)) return alt;
-    for (int n = 2; n < 1000; ++n) {
-        fs::path p = artist_dir / fs::u8path(base + " [" + sanitize_component(album_id, "release") +
-                                             "-" + std::to_string(n) + "]");
-        if (!fs::exists(p, ec) || matches(p)) return p;
-    }
-    return dir;
+    return artist_dir / fs::u8path(
+        release_directory(album_id, title, version ? *version : std::string()));
 }
 
 std::string track_stem(const kb::Album &album, const kb::Track &track) {
-    int disc = track.media_number.value_or(1);
-    int media_count = album.media_count.value_or(1);
-    int num = track.track_number.value_or(0);
-    std::string prefix;
-    if (disc > 1 || media_count > 1) {
-        char buf[32];
-        std::snprintf(buf, sizeof buf, "%02d-%02d", disc, num);
-        prefix = buf;
-    } else if (num > 0) {
-        char buf[32];
-        std::snprintf(buf, sizeof buf, "%02d", num);
-        prefix = buf;
-    } else {
-        prefix = "T" + std::to_string(track.id.value_or(0));
-    }
-    std::string title = track.title.value_or("Track " + std::to_string(track.id.value_or(0)));
-    if (track.version && !track.version->empty()) title += " (" + *track.version + ")";
-    std::string clean = sanitize_component(title, "Track " + std::to_string(track.id.value_or(0)));
-    std::string stem = prefix + " - " + clean;
-    if (stem.size() > 180) {
-        std::string shortened;
-        append_utf8_truncated(shortened, stem, 170);
-        stem = shortened + "~" + arc::sha256_hex(stem).substr(0, 8);
-    }
-    return stem;
+    (void)album;
+    return track_stem(track.id.value_or(0));
 }
 
 void update_library_manifest(const fs::path &root, const std::string &country,
@@ -411,25 +386,38 @@ void update_library_manifest(const fs::path &root, const std::string &country,
     if (!load_json_file(file, doc)) doc = arc::json::Value::object();
     if (!doc.contains("created_at")) doc["created_at"] = now_iso8601();
     doc["updated_at"] = now_iso8601();
-    doc["schema"] = std::string("streamer.library.v1");
+    doc["schema"] = std::string("streamer.library.v2");
     doc["generated_by"] = generated_by();
 
     arc::json::Value layout = arc::json::Value::object();
-    layout["version"] = static_cast<int64_t>(1);
+    layout["version"] = static_cast<int64_t>(2);
     layout["country_directories"] = std::string("<country-code>/ (e.g. GB, FR, US)");
-    layout["artist_files"] = std::string("artist.json, vNNN_artist-photo.<ext>, vNNN_artist-bio.html");
+    layout["artist_directories"] = std::string("artist<artist_id>/ (e.g. artist12345)");
+    layout["release_directories"] = std::string(
+        "artist<artist_id>/release<album_id>/ (e.g. release0a1b2c3d4e5f6g7h8i9j0k)");
+    layout["identifiers"] = std::string(
+        "deterministic camelCase tokens: artist<artist_id>, release<album_id>, track<track_id>; "
+        "ASCII letters and digits only, case-preserving; a byte outside [A-Za-z0-9] is escaped "
+        "as '-' followed by two lowercase hex digits; missing ids use artistUnknown/releaseUnknown "
+        "plus the first 8 hex digits of SHA-256");
+    layout["artist_files"] = std::string(
+        "artist.json, vNNN_artist-photo.<ext>, vNNN_artist-bio.html");
     layout["release_files"] = std::string(
         "release.json, vNNN_release-artwork.<ext>, vNNN_release-description.html, "
-        "vNNN_booklet.pdf, <track> - <title>.<ext> (or <disc>-<track> - <title>.<ext> "
-        "on multi-disc releases), <same-stem>.lrc, <same-stem>.json");
+        "vNNN_booklet.pdf, track<track_id>.<ext>, track<track_id>.lrc, track<track_id>.json");
     layout["versioning"] = std::string(
         "vNNN prefix; ascending; content-hash deduplicated; existing versions are never overwritten");
     layout["metadata"] = std::string(
         "full Qobuz metadata (including raw API JSON) lives in artist.json/release.json; "
         "audio tags carry only track-level fields to avoid repeating album metadata in every file");
     layout["lyrics"] = std::string(
-        "<same stem as audio>.lrc (standard timed lyrics) and <same stem as audio>.json (complete raw Qobuz lyrics document)");
+        "track<track_id>.lrc (standard timed lyrics) and track<track_id>.json "
+        "(complete raw Qobuz lyrics document); both share the exact audio stem");
     layout["catalog"] = std::string(".streamer/library.db (internal SQLite index; rebuildable from manifests)");
+    layout["database"] = std::string(
+        "SQLite, PRAGMA user_version=3; artists/albums/tracks/files/assets/labels/genres/album_artists; "
+        "view_library joins files+tracks+albums+artists+labels+genres; artist and release rows store "
+        "their relative directories (artists.rel_dir, albums.release_rel_dir)");
     layout["internal_structure"] = std::string(
         ".streamer/ holds Streamer's SQLite catalog only (.streamer/library.db); "
         "artist.json and release.json are the preserved source of truth and "
