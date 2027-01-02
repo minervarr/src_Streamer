@@ -56,8 +56,16 @@ struct Config {
 //
 // Call once, at startup, before any other thread exists. Empty paths mean
 // "ask the environment", which is what every desktop build does.
+// `home_dir` is the user's home directory (used for backup/readable files);
+// on Android it is the shared external "home" folder, so the tree mirrors
+// Linux (~/.config/streamer, ~/Music, ~/streamer-backup.db).
 void set_platform_dirs(const std::filesystem::path &config_dir,
-                       const std::filesystem::path &download_dir);
+                       const std::filesystem::path &download_dir,
+                       const std::filesystem::path &home_dir = {});
+
+// The user's home directory: platform-supplied when set (Android), otherwise
+// $HOME / %USERPROFILE%, falling back to ".".
+std::filesystem::path home_dir();
 
 std::filesystem::path config_path();
 Config load();

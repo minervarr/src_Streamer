@@ -19,10 +19,23 @@ namespace config {
 // written before any thread exists, read-only afterwards.
 static fs::path g_platform_config_dir;
 static fs::path g_platform_download_dir;
+static fs::path g_platform_home_dir;
 
-void set_platform_dirs(const fs::path &config_dir, const fs::path &download_dir) {
+void set_platform_dirs(const fs::path &config_dir, const fs::path &download_dir,
+                       const fs::path &home_dir) {
     g_platform_config_dir   = config_dir;
     g_platform_download_dir = download_dir;
+    g_platform_home_dir     = home_dir;
+}
+
+fs::path home_dir() {
+    if (!g_platform_home_dir.empty()) return g_platform_home_dir;
+#ifdef _WIN32
+    if (const char *p = std::getenv("USERPROFILE")) return fs::path(p);
+#else
+    if (const char *p = std::getenv("HOME")) return fs::path(p);
+#endif
+    return fs::path(".");
 }
 
 static fs::path config_dir() {

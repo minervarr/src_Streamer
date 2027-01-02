@@ -140,26 +140,12 @@ void SettingsController::run_backup_job(std::function<void()> work) {
 }
 
 // Where the one-file backup and the readable listing are written and looked
-// for. Desktop: the user's home folder, the same way src/config.cpp finds it —
-// a file you carry to another machine has to be somewhere you can find it.
-//
-// Android has no home folder, and getenv("HOME") returning nothing would leave
-// this at "." — the process CWD, which is "/" and not writable, so every
-// backup would fail with a message about a path the user has never seen. It
-// goes beside the library there: the one directory the user has explicitly
-// granted access to and can reach with a file manager.
-static fs::path backup_folder(const fs::path& download_dir) {
-#ifdef __ANDROID__
-    return download_dir;
-#else
-    (void)download_dir;
-#ifdef _WIN32
-    if (const char* p = std::getenv("USERPROFILE")) return fs::path(p);
-#else
-    if (const char* p = std::getenv("HOME")) return fs::path(p);
-#endif
-    return fs::path(".");
-#endif
+// for. Same structure on every platform: the user's home folder. On desktop
+// that is $HOME / %USERPROFILE%; on Android it is the shared external "home"
+// folder supplied at startup, so backups sit beside Music/ and .config/ in
+// the same way they sit beside ~/Music on Linux.
+static fs::path backup_folder(const fs::path&) {
+    return config::home_dir();
 }
 
 void SettingsController::backup_to() {
