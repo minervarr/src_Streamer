@@ -42,6 +42,12 @@ void set_progress_sink(ProgressSink sink);
 int quality_to_format_id(const std::string &quality);
 std::string format_id_to_quality(int fmt);
 
+// Rewrites a Qobuz artwork URL's trailing size suffix ("_600", "_300", ...)
+// immediately before the extension to "_org" (original/full resolution).
+// URLs with no numeric size suffix, or with an already-original suffix, are
+// returned unchanged; digits elsewhere in the path are never touched.
+std::string upgrade_cover_url(std::string url);
+
 // Returns true when every requested track is available on disk (newly
 // downloaded or already present). Writes the preserved library layout under
 // output_dir: <COUNTRY>/artist<artist_id>/release<album_id>/ with manifests,

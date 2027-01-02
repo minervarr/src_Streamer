@@ -53,17 +53,28 @@ std::string format_id_to_quality(int fmt) {
     }
 }
 
-static std::string best_cover_url(const kb::Image &img) {
-    for (const auto *p : {&img.mega, &img.extra_large, &img.large, &img.medium, &img.small}) {
-        if (p && p->has_value()) {
-            std::string url = p->value();
-            auto pos = url.rfind("600");
-            if (pos != std::string::npos) url = url.substr(0, pos) + "org" + url.substr(pos + 3);
-            return url;
-        }
+std::string upgrade_cover_url(std::string url) {
+    // Only rewrite a genuine trailing size suffix: "_<digits>" at the end of
+    // the filename (before the extension, or at the end if extensionless),
+    // ignoring any query/fragment. A "600" elsewhere in the path, id, hash or
+    // filename is never modified.
+    const size_t query = url.find_first_of("?#");
+    const size_t end = query == std::string::npos ? url.size() : query;
+    if (end == 0) return url;
+    const size_t slash = url.rfind('/', end - 1);
+    const size_t nameStart = slash == std::string::npos ? 0 : slash + 1;
+    if (end <= nameStart) return url;
+
+    size_t dot = url.rfind('.', end - 1);
+    if (dot == std::string::npos || dot < nameStart) dot = end;
+
+    size_t us = std::string::npos;
+    if (dot > nameStart) us = url.rfind('_', dot - 1);
+    if (us == std::string::npos || us < nameStart || us + 1 >= dot) return url;
+    for (size_t i = us + 1; i < dot; ++i) {
+        if (!std::isdigit(static_cast<unsigned char>(url[i]))) return url;
     }
-    if (img.url) return img.url.value();
-    return {};
+    return url.substr(0, us + 1) + "org" + url.substr(dot);
 }
 
 // ── Progress reporting ──────────────────────────────────────────────────────
@@ -347,12 +358,6 @@ std::string raw_name(const arc::json::Value &obj) {
         if (nn && nn->is_string()) return nn->as_string();
     }
     return {};
-}
-
-std::string upgrade_cover_url(std::string url) {
-    auto pos = url.rfind("600");
-    if (pos != std::string::npos) url = url.substr(0, pos) + "org" + url.substr(pos + 3);
-    return url;
 }
 
 std::string raw_image_url(const arc::json::Value &image) {
