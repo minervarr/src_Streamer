@@ -53,13 +53,16 @@ kb::Result<kb::QobuzApiService> make_service(const config::Account &account,
         // stored access token has expired. Write a rotated token pair back to
         // config.toml so the next process keeps the refreshed session.
         if (auto tokens = service.tokens()) {
-            const int64_t expires_at =
-                tokens->expires_in && *tokens->expires_in > 0
-                    ? now_epoch() + *tokens->expires_in
-                    : 0;
+            // Only write when the pair actually rotated (for example after a
+            // reactive refresh); the remaining lifetime shrinks on every
+            // launch and is not itself a change worth rewriting config.toml
+            // for.
             if (tokens->access_token != account.auth_token ||
-                tokens->refresh_token != account.refresh_token ||
-                (expires_at > 0 && expires_at != account.token_expires_at)) {
+                tokens->refresh_token != account.refresh_token) {
+                const int64_t expires_at =
+                    tokens->expires_in && *tokens->expires_in > 0
+                        ? now_epoch() + *tokens->expires_in
+                        : 0;
                 config::persist_account_tokens(account.country, account.user_id,
                                                tokens->access_token,
                                                tokens->refresh_token, expires_at);
