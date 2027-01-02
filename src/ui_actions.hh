@@ -39,7 +39,6 @@ namespace ui {
   X(LibraryRedownload, "download a library item again") \
   X(LibraryRemove, "remove an item from the library") \
   X(SignIn, "sign in with e-mail and password") \
-  X(SignInAdvanced, "sign in with app id and secret") \
   X(AddAccount, "add an account") \
   X(RemoveAccount, "remove an account") \
   X(SaveSettings, "save the settings") \

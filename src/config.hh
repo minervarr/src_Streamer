@@ -8,10 +8,20 @@ namespace config {
 struct Account {
     std::string country;
     std::string email;
+    // Legacy web-player credentials; kept for config/backup compatibility.
+    // QobuzApi now uses the fixed official application pair, and the GUI no
+    // longer asks for these fields.
     std::string app_id;
     std::string app_secret;
     std::string user_id;
     std::string auth_token;
+    // OAuth refresh state from the current Qobuz protocol. Optional for
+    // accounts that only ever stored a short-lived auth_token; when present,
+    // QobuzApi refreshes the access token reactively instead of forcing the
+    // user to sign in again. token_expires_at is Unix epoch seconds (0 =
+    // unknown).
+    std::string refresh_token;
+    int64_t     token_expires_at = 0;
 
     // Health, written back by account::Pool so a dead token costs its 401
     // once rather than on every run. Unix epoch seconds; 0 means "never".
@@ -70,6 +80,14 @@ void persist_app_credentials(const std::string &app_id, const std::string &app_s
 void persist_account_health(const std::string &country, const std::string &user_id,
                             int64_t last_ok, int64_t last_fail,
                             const std::string &fail_reason);
+
+// Reload-modify-save of one account's OAuth tokens after a reactive refresh
+// or a successful password login (so a rotated refresh token is not lost).
+// Matching rule and threading contract are the same as persist_account_health.
+void persist_account_tokens(const std::string &country, const std::string &user_id,
+                            const std::string &auth_token,
+                            const std::string &refresh_token,
+                            int64_t token_expires_at);
 
 // Export/import to an arbitrary path (Settings screen's Export/Import
 // Accounts) — same TOML shape as the main config file, just not read from

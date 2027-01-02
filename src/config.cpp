@@ -82,6 +82,8 @@ Config load(const fs::path &path) {
                     a.app_secret = (*t)["app_secret" ].value<std::string>().value_or("");
                     a.user_id    = (*t)["user_id"    ].value<std::string>().value_or("");
                     a.auth_token = (*t)["auth_token" ].value<std::string>().value_or("");
+                    a.refresh_token = (*t)["refresh_token"].value<std::string>().value_or("");
+                    a.token_expires_at = (*t)["token_expires_at"].value<int64_t>().value_or(0);
                     // Absent on every config written before failover existed;
                     // 0/"" is the correct "no history yet" state, not an error.
                     a.last_ok     = (*t)["last_ok"    ].value<int64_t>().value_or(0);
@@ -140,6 +142,10 @@ void save(const Config &cfg, const fs::path &path) {
         out << "app_secret = " << toml_str(a.app_secret) << "\n";
         out << "user_id = "    << toml_str(a.user_id)    << "\n";
         out << "auth_token = " << toml_str(a.auth_token) << "\n";
+        if (!a.refresh_token.empty())
+            out << "refresh_token = " << toml_str(a.refresh_token) << "\n";
+        if (a.token_expires_at > 0)
+            out << "token_expires_at = " << a.token_expires_at << "\n";
         // Omitted while still at their defaults so a config the user has
         // never had a failure on stays as short as it was before.
         if (a.last_ok)   out << "last_ok = "   << a.last_ok   << "\n";
@@ -177,6 +183,34 @@ void persist_app_credentials(const std::string &app_id, const std::string &app_s
     } catch (const std::exception &e) {
         std::fprintf(stderr, "Warning: could not persist refreshed credentials: %s\n",
                      e.what());
+    }
+}
+
+void persist_account_tokens(const std::string &country, const std::string &user_id,
+                            const std::string &auth_token,
+                            const std::string &refresh_token,
+                            int64_t token_expires_at) {
+    if (country.empty() && user_id.empty()) return;
+
+    static std::mutex mu;
+    std::lock_guard<std::mutex> lock(mu);
+
+    Config cfg = load();
+    for (auto &a : cfg.accounts) {
+        bool match = country.empty() ? (a.user_id == user_id) : (a.country == country);
+        if (!match) continue;
+        if (a.auth_token == auth_token && a.refresh_token == refresh_token &&
+            a.token_expires_at == token_expires_at)
+            return;
+        a.auth_token = auth_token;
+        a.refresh_token = refresh_token;
+        a.token_expires_at = token_expires_at;
+        try {
+            save(cfg);
+        } catch (const std::exception &e) {
+            std::fprintf(stderr, "Warning: could not persist account tokens: %s\n", e.what());
+        }
+        return;
     }
 }
 

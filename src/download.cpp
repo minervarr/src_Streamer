@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -337,9 +338,31 @@ static void save_cover(const kb::QobuzApiService &svc, const kb::Album &al, cons
     if (cov.empty()) return;
     fs::path dest = dir / "cover.jpg";
     if (fs::exists(dest)) return;
-    auto res = svc.cdn_client().download_to_file(cov, dest.u8string());
-    if (res.ok())
-        std::printf("%s %s\n", i18n::t("saved"), dest.u8string().c_str());
+    auto res = svc.cdn_get(cov);
+    if (!res.ok()) {
+        std::fprintf(stderr, "%s cover: %s\n", i18n::t("warning_could_not_download"),
+                     res.error().message.c_str());
+        return;
+    }
+    if (res.value().status < 200 || res.value().status >= 300) {
+        std::fprintf(stderr, "%s cover: HTTP %ld\n", i18n::t("warning_could_not_download"),
+                     res.value().status);
+        return;
+    }
+    std::ofstream f(dest, std::ios::binary | std::ios::trunc);
+    if (!f) {
+        std::fprintf(stderr, "%s %s\n", i18n::t("warning_could_not_save"),
+                     dest.u8string().c_str());
+        return;
+    }
+    const std::string &body = res.value().body;
+    f.write(body.data(), static_cast<std::streamsize>(body.size()));
+    if (!f) {
+        std::fprintf(stderr, "%s %s\n", i18n::t("warning_could_not_save"),
+                     dest.u8string().c_str());
+        return;
+    }
+    std::printf("%s %s\n", i18n::t("saved"), dest.u8string().c_str());
 }
 
 bool run(kb::QobuzApiService &svc,

@@ -44,11 +44,6 @@ config::Account& SettingsController::current_account() {
 bool SettingsController::login_with_token(const std::string& user_id, const std::string& auth_token) {
     last_error_.clear();
     config::Account& acct = current_account();
-    if (acct.app_id.empty() || acct.app_secret.empty()) {
-        last_error_ = "app_id/app_secret must be set for this account before logging in.";
-        ++revision_;
-        return false;
-    }
     // authenticate=false: log in with the credentials the user just typed,
     // not with whatever token the account already has stored.
     auto svcRes = qobuz::make_service(acct, /*authenticate=*/false);
@@ -60,9 +55,13 @@ bool SettingsController::login_with_token(const std::string& user_id, const std:
 
     acct.user_id = user_id;
     acct.auth_token = auth_token;
+    acct.refresh_token.clear();
+    acct.token_expires_at = 0;
     acct.country = res.value();
+    acct.app_id = svc.app_id();
+    acct.app_secret = svc.app_secret();
     cfg_dirty();
-    return true;
+    return save();
 }
 
 bool SettingsController::login_with_password(const std::string& email, const std::string& password) {
@@ -72,7 +71,7 @@ bool SettingsController::login_with_password(const std::string& email, const std
     if (!res.ok()) { last_error_ = res.error().message; ++revision_; return false; }
     current_account() = staged;
     cfg_dirty();
-    return true;
+    return save();
 }
 
 bool SettingsController::save() {

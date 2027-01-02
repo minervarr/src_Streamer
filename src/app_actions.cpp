@@ -153,8 +153,6 @@ bool AppActions::act(ui::Action action, int arg, const std::string& text) {
         if (ok && fx_.accounts_changed) fx_.accounts_changed();
         return ok;
     }
-    case Action::SignInAdvanced:
-        return false;   // the host reads the fields and calls SettingsController directly until the form is a presenter
     case Action::AddAccount:
         settings_.add_account();
         if (fx_.accounts_changed) fx_.accounts_changed();

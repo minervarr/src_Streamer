@@ -110,7 +110,7 @@ CREATE TABLE IF NOT EXISTS backup_meta (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS backup_settings (key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS backup_accounts (
   country TEXT, email TEXT, app_id TEXT, app_secret TEXT,
-  user_id TEXT, auth_token TEXT);
+  user_id TEXT, auth_token TEXT, refresh_token TEXT, token_expires_at INTEGER);
 CREATE TABLE IF NOT EXISTS backup_history (
   timestamp INTEGER, qobuz_id TEXT, item_type TEXT, title TEXT, artist_name TEXT,
   artist_id INTEGER, track_count INTEGER, quality TEXT, format_id INTEGER,
@@ -277,8 +277,9 @@ CreateReport create(const std::string &file, const CreateOptions &opts) {
             sqlite3_stmt *st = nullptr;
             if (sqlite3_prepare_v2(out.db,
                     "INSERT INTO backup_accounts "
-                    "(country,email,app_id,app_secret,user_id,auth_token) "
-                    "VALUES (?,?,?,?,?,?)", -1, &st, nullptr) != SQLITE_OK)
+                    "(country,email,app_id,app_secret,user_id,auth_token,"
+                    "refresh_token,token_expires_at) "
+                    "VALUES (?,?,?,?,?,?,?,?)", -1, &st, nullptr) != SQLITE_OK)
                 continue;
             sqlite3_bind_text(st, 1, a.country.c_str(),    -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(st, 2, a.email.c_str(),      -1, SQLITE_TRANSIENT);
@@ -286,6 +287,8 @@ CreateReport create(const std::string &file, const CreateOptions &opts) {
             sqlite3_bind_text(st, 4, a.app_secret.c_str(), -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(st, 5, a.user_id.c_str(),    -1, SQLITE_TRANSIENT);
             sqlite3_bind_text(st, 6, a.auth_token.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_text(st, 7, a.refresh_token.c_str(), -1, SQLITE_TRANSIENT);
+            sqlite3_bind_int64(st, 8, a.token_expires_at);
             if (sqlite3_step(st) == SQLITE_DONE) ++rep.accounts;
             sqlite3_finalize(st);
         }
@@ -430,12 +433,31 @@ bool seed_catalog(const fs::path &backup_file, const std::string &root) {
     return true;
 }
 
+bool table_has_column(sqlite3 *db, const char *table, const char *column) {
+    sqlite3_stmt *st = nullptr;
+    std::string sql = std::string("PRAGMA table_info(") + table + ")";
+    if (sqlite3_prepare_v2(db, sql.c_str(), -1, &st, nullptr) != SQLITE_OK)
+        return false;
+    bool found = false;
+    while (sqlite3_step(st) == SQLITE_ROW) {
+        const char *name = col(st, 1);
+        if (name && std::string(name) == column) { found = true; break; }
+    }
+    sqlite3_finalize(st);
+    return found;
+}
+
 std::vector<config::Account> read_accounts(sqlite3 *db) {
     std::vector<config::Account> out;
+    const bool have_tokens = table_has_column(db, "backup_accounts", "refresh_token") &&
+                             table_has_column(db, "backup_accounts", "token_expires_at");
+    const char *sql = have_tokens
+        ? "SELECT country,email,app_id,app_secret,user_id,auth_token,"
+          "refresh_token,token_expires_at FROM backup_accounts"
+        : "SELECT country,email,app_id,app_secret,user_id,auth_token "
+          "FROM backup_accounts";
     sqlite3_stmt *st = nullptr;
-    if (sqlite3_prepare_v2(db,
-            "SELECT country,email,app_id,app_secret,user_id,auth_token "
-            "FROM backup_accounts", -1, &st, nullptr) != SQLITE_OK)
+    if (sqlite3_prepare_v2(db, sql, -1, &st, nullptr) != SQLITE_OK)
         return out;
     while (sqlite3_step(st) == SQLITE_ROW) {
         config::Account a;
@@ -445,6 +467,10 @@ std::vector<config::Account> read_accounts(sqlite3 *db) {
         a.app_secret = col(st, 3);
         a.user_id    = col(st, 4);
         a.auth_token = col(st, 5);
+        if (have_tokens) {
+            a.refresh_token = col(st, 6);
+            a.token_expires_at = sqlite3_column_int64(st, 7);
+        }
         out.push_back(std::move(a));
     }
     sqlite3_finalize(st);

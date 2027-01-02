@@ -2,10 +2,9 @@
 
 // One place to build a kb::QobuzApiService from a stored account. Everything
 // that talks to Qobuz — the CLI, the GUI's search, settings and download
-// paths — goes through here so they all get the same credential-refresh
-// wiring: when Qobuz rejects a rotated app_secret, the service re-scrapes the
-// web player and this factory's listener writes the new pair back to
-// config.toml.
+// paths — goes through here so they all use the official Qobuz Android
+// application credentials built into QobuzApi and the same token-refresh
+// wiring. Legacy app_id/app_secret values in config.toml are ignored.
 
 #include "config.hh"
 
@@ -22,10 +21,13 @@ namespace qobuz {
 kb::Result<kb::QobuzApiService> make_service(const config::Account &account,
                                              bool authenticate = true);
 
-// Signs in with an e-mail and a password and fills `account` (email, user_id, auth_token, country).
-// The account must already carry app_id/app_secret. The password is used for this one request and is
-// never stored: only the token that comes back is kept. The token is verified with a second call before
-// it is accepted, so a half-valid answer never reaches config.toml. On failure `account` is untouched.
+// Signs in with an e-mail and a password using the official Qobuz Android
+// application credentials built into QobuzApi and fills `account` (email,
+// user_id, auth_token, refresh_token, token_expires_at, country). The
+// password is used for this one request and is never stored. The token is
+// verified with a second call (which also returns the account country) before
+// it is accepted, so a half-valid answer never reaches config.toml. On
+// failure `account` is untouched.
 kb::Result<void> login_with_password(config::Account &account, const std::string &email,
                                      const std::string &password);
 

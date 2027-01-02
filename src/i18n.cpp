@@ -44,8 +44,8 @@ const char *t(const char *key) {
 #define T(k, en, sp) if (!strcmp(key, k)) return es ? (sp) : (en)
 
     // commands
-    T("cmd_login",    "Authenticate with Qobuz (token-based); creates or updates the account slot for --country",
-                      "Autenticar con Qobuz (por token); crea o actualiza la cuenta para --country");
+    T("cmd_login",    "Authenticate with Qobuz (e-mail/password or token); creates or updates the account slot for --country",
+                      "Autenticar con Qobuz (correo/contraseña o token); crea o actualiza la cuenta para --country");
     T("cmd_download", "Download a track, album, artist, or playlist by URL or ID",
                       "Descargar una pista, álbum, artista o lista de reproducción por URL o ID");
     T("cmd_search",   "Search the Qobuz catalog",
@@ -117,8 +117,8 @@ const char *t(const char *key) {
     T("restore_failures_at", "What could not be downloaded is listed in",
                              "Lo que no se pudo descargar está listado en");
     T("cmd_refresh_credentials",
-        "Re-scrape app_id/app_secret from the Qobuz web player and save them",
-        "Volver a extraer app_id/app_secret del reproductor web de Qobuz y guardarlos");
+        "Restore the official Qobuz application credentials and save them",
+        "Restaurar las credenciales oficiales de la aplicación Qobuz y guardarlas");
 
     // console
     T("login_success",       "Login successful. Config saved.",
@@ -194,8 +194,8 @@ const char *t(const char *key) {
       "using account",
       "usando la cuenta");
     T("err_app_id_not_set",
-      "app_id is not set for this account. Edit it in Settings.",
-      "app_id no est\xc3\xa1 configurado para esta cuenta. Ed\xc3\xadtalo en Configuraci\xc3\xb3n.");
+      "App credentials are missing.",
+      "Faltan las credenciales de la aplicación.");
 
     // inspect fields
     T("field_title",    "Title",    "T\xc3\xadtulo");

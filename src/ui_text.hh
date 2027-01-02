@@ -97,7 +97,6 @@ namespace ui {
   X(Email, "E-mail", "Correo") \
   X(Password, "Password", "Contrase\xC3\xB1" "a") \
   X(SignIn, "Sign in", "Iniciar sesi\xC3\xB3n") \
-  X(AdvancedAppId, "Advanced: use app id / secret", "Avanzado: usar app id / secret") \
   X(SignInOnce, "You sign in once. Streamer remembers the session.", "Inicias sesi\xC3\xB3n una vez. Streamer recuerda la sesi\xC3\xB3n.") \
   X(ShortcutsHint, "Space select \xC2\xB7 Ctrl+A all \xC2\xB7 Enter download", "Espacio marca \xC2\xB7 Ctrl+A todo \xC2\xB7 Enter descarga") \
   X(ErrNoAccount, "No account configured. Sign in first.", "No hay cuenta configurada. Inicia sesi\xC3\xB3n primero.") \
